@@ -2,15 +2,27 @@
 
 [![tests](https://github.com/wojnarowicz-dev/said-vs-done/actions/workflows/ci.yml/badge.svg)](https://github.com/wojnarowicz-dev/said-vs-done/actions/workflows/ci.yml)
 [![known answers](https://img.shields.io/badge/known%20answers-0%20of%203%20checked%20in%20CI-lightgrey)](test/known-answers.mjs)
+[![dependencies](https://img.shields.io/badge/dependencies-0-brightgreen)](package.json)
 
-The green badge covers **10 of the 11 layers**, on Node 18 and Node 24. The grey
-badge beside it is the eleventh, and what green does not cover: all three
-known answers need two private checkouts, so CI runs them, finds no material,
-and reports **exit 2 — neither a pass nor a failure**. Both numbers in that
-badge are checked by `test/readme.mjs` against a real run.
+The green badge covers **10 of the 11 layers**, on Node 18, 20 and 22, on
+Ubuntu and Windows. The grey badge beside it is the eleventh, and what green
+does not cover: all three known answers need two private checkouts, so CI runs
+them, finds no material, and reports **exit 2 — neither a pass nor a failure**.
+Both numbers in that badge are checked by `test/readme.mjs` against a real run.
+
+**Zero runtime dependencies.** Node 18 or newer. Nothing to configure.
 
 Reads the promises a project makes to its customers and checks whether anything
-in the code keeps them. **Said against done.**
+in the code keeps them. **Said against done.** It never guesses: a promise it
+cannot check from the code it was given is reported as unchecked, not as broken.
+
+```
+npx said-vs-done done . --code .
+```
+
+The first argument is where the sentences live. `--code` is where the code that
+should keep them lives. They are often the same directory; on a project split
+across repositories, `--code` takes several paths.
 
 A privacy policy says "we delete your reports after 90 days". A terms page says
 "we reply within a day". A mail says "we removed all your images". These are
@@ -22,139 +34,86 @@ sentence stays.
 <!-- svd:claim name=areas value=9 -->
 
 Four languages (Polish, English, German, Spanish), nine areas of commitment, two
-stages.
+stages. Release history lives in [CHANGELOG.md](CHANGELOG.md).
 
-## What changed in 0.2.3
+## What one run looks like
 
-**`say` carries the `summary` field on every path, including the successful
-one.** It carried it only on the early exit, when nothing had been read — so a
-build reading `summary.unreachable` from `say` got an object when something had
-broken and `undefined` when everything had worked. The field was present where
-it was least needed and absent where the run had something to report, which is
-the reverse of what it was added for. 0.2.0 gave a reason for that — "a key
-that says nothing cannot be told from one somebody forgot" — and the reason was
-wrong: the cure for a key that says nothing is to make it say something.
+Three sentences on a landing page, and the code that is supposed to keep them:
 
-What the four numbers mean for a command that opens no code:
+```
+We delete your reports after 90 days.
+We reply within a day.
+We encrypt your files.
+```
 
-| | |
+The deletion job keeps the 90-day promise. The mailer keeps the reply. The
+vault imports `crypto` and never encrypts. Clone this repository, then:
+
+<!-- svd:clone-only reason="examples/hook is in the repository, not in the package" -->
+
+    $ said-vs-done say examples/hook
+    $ said-vs-done done examples/hook --code examples/hook
+
+    PROMISES=3   sure=3  edge=0
+
+    VERDICTS: covered=2  no-witness=1  inspect=0  elsewhere=0
+
+      covered    [en] deletion  We delete your reports after 90 days.
+            index.html:4  why=witnessWithTheNumber  numbers=90
+            -> hook/purge.sql:2
+      covered    [en] response  We reply within a day.
+            index.html:5  why=witness
+            -> hook/mailer.js:2
+      no-witness [en] encryption  We encrypt your files.
+            index.html:6  why=venueButNothingDoesIt
+            -> hook/vault.js:3
+
+Two kept, one broken. The files are in `examples/hook/`.
+
+## In CI
+
+Copy this into `.github/workflows/said-vs-done.yml`. Exit 1 fails the job when
+a new promise has no witness.
+
+```yaml
+name: said-vs-done
+on: [push, pull_request]
+jobs:
+  promises:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: npx said-vs-done done . --code .
+```
+
+Give every repository that holds the implementation:
+`npx said-vs-done done <site> --code . <repo>`. A run that was shown only the
+website reports the database as missing.
+
+## Exit codes
+
+| code | meaning |
 |---|---|
-| `actionable` | promises this run reports. Each one is work: somebody has to run `done` against it. `say` already exited 1 on three promises, so the number agrees with the code it was already returning. |
-| `explained` | **always zero**, and not because nothing fell into it. `say` does not read code, so nothing here can be explained by anything — that is the whole of what `done` is for. |
-| `notApplicable` | sentences the dictionaries were run over which commit nobody to anything, plus promises `--tier` or `--area` set aside. |
-| `unreachable` | files that could not be read, and the case where nothing was read at all. |
+| `0` | ran, and nothing new is actionable |
+| `1` | NEW promises nothing keeps (`--fail-on-state`: any at all) |
+| `2` | nothing was actionable AND something could not be read |
 
-**Sentences whose language could not be named are deliberately NOT among those
-four.** Measured on the pinned web corpus: 27,088 sentences read and 14,675
-unnamed — 35% of the material. Folding those into `unreachable` would make one
-number mean "a third of your text" in `say` and "a file I could not open" in
-`done`, which is exactly the drift this field exists to stop. They keep their
-own line in the report.
+`2` is the one that matters. A directory with no policy text, or no code to
+search against, used to exit `0` and tell the build everything was fine. A
+denied promise the tool cannot settle — "we never sell your data" — is counted
+as a question for a person and never sets an exit code.
 
-**`--tier` and `--area` no longer remove promises silently.** A filtered
-promise is still a promise; it is counted under `notApplicable`, so
-`actionable + notApplicable` does not shrink when you narrow the view.
+## Related MIT tools
 
-**`say` honours `--fail-on-state` and can return 2.** Its exit code went
-through its own arithmetic — `newCount ? 1 : 0` — which is the shared rule
-written out a second time, so the flag did nothing there and the code for
-"nothing actionable and something unread" was unreachable.
-
-An eleventh layer asks both commands, on both paths, for the four numbers on
-screen and in the JSON, and checks that the two agree.
-
-## What changed in 0.2.2
-
-Nothing about what the tool does, and nothing about any exit code. Three
-checks that could not go red now can.
-
-* **The README gate measured in the clone.** Every command on this page is run
-  from the repository, where `test/fixtures/` exists; the package ships `bin`,
-  `src`, this page and the licence. So three examples pointed at something no
-  reader has, the layer ran them happily, and there was no input at which it
-  would have said otherwise. It now asks whether the PATH an example names is
-  one the reader will have.
-* **The `npx` line on this page had never been run.**
-* **The page named four languages and only their COUNT was checked.** Swap
-  German for French and the claim `languages = 4` still passes, while the page
-  offers a language this build cannot read. And the gate never asked the other
-  question either: whether the code can read the four it names. A fifth entry
-  in `LANGUAGES` with no negation table, no compiled matcher and no stopword
-  list used to pass every check in the repository. Thirteen tables now
-  register themselves, four of them saying in words why they cover two
-  languages rather than four — and a table the register has never heard of is
-  red.
-
-## What changed in 0.2.1
-
-Nothing about what the tool does, or about any exit code it returns. This is
-the layer that asks whether the tool fails loudly, and measuring it found that
-it was passing over two things of its own:
-
-* **Four expected phrases could never print.** They had been green for as long
-  as they existed, carried by a live phrase beside them — `speaks` counted a
-  scenario as having spoken if ANY entry matched. `outside UTF-8` appears
-  nowhere in this tool's source at all. Every expectation is now a group: all
-  groups must be satisfied, and any spelling inside one satisfies it, so a
-  deliberate alternative (`EPERM` on Windows, `EACCES` elsewhere) still looks
-  like one and a dead phrase does not.
-* **A stack trace was not a crash.** The state came off the exit code alone,
-  and an uncaught exception in Node exits 1 — an ordinary failure by that
-  rule. With a throw injected after the output had been written, the layer
-  printed `0 CRASH` and exited 0 over four dead runs. A stack trace in the
-  output is now a crash whatever the code says.
-
-If you only run the tool, this release changes nothing for you.
-
-## What changed in 0.2.0
-
-**If you run this in CI, read this line: the exit codes moved.** `2` now means
-*nothing was actionable AND something could not be read* — no policy text
-found, or no code to search against. Both `say` and `done` used to exit `0`
-there, printing a careful sentence saying nothing had been read and then
-telling the build everything was fine. If your job treats any non-zero code as
-failure, nothing changes for you. If it distinguishes them, `2` is now
-reachable on a run that previously returned `0`.
-
-**And `1` is now differential.** It used to fire whenever any promise came back
-`no-witness`; it now fires on NEW ones. A project with eight known unkept
-promises was red every day, and a build that is red every day teaches people to
-switch the tool off. `--fail-on-state` restores the old contract for anyone
-who wants it.
-
-**A question is not a failure to look.** A denied promise — "we never sell your
-data" — gets the verdict `inspect`, because no absence of code proves it. That
-is counted as `unreachable`, and it NEVER sets an exit code. It is the normal
-state of healthy material: 5 of them on matomo, 9 on joplin, 19 on the author's
-own. The JSON says which is which:
-
-```json
-"summary": {
-  "actionable": 0, "explained": 27, "notApplicable": 10, "unreachable": 5,
-  "unreachableIs": { "aQuestionForAPerson": 5, "couldNotBeRead": 0 }
-}
-```
-
-Everything else:
-
-* Every `done` run now carries that `summary` field, on screen and in the
-  JSON. `say` does not: it reports promises, not verdicts, and a key that says
-  nothing cannot be told from one somebody forgot. *(That reasoning was wrong,
-  and 0.2.3 above says why.)*
-* The package page names the four languages of the text this tool reads. It
-  named none of them, so nobody searching for a tool that reads their German
-  privacy policy could find it.
-
-## Run it without installing
-
-```
-npx said-vs-done done . --code .
-```
-
-Node 18 or newer, no dependencies, nothing to configure. The first argument is
-where the sentences live, `--code` is where the code that should keep them
-lives; they are often the same directory, and on a project split across
-repositories `--code` takes several.
+[odd-one-out](https://github.com/wojnarowicz-dev/odd-one-out) finds the line
+that breaks a repository's own conventions.
+[looks-clean](https://github.com/wojnarowicz-dev/looks-clean) finds failures
+that look like empty results.
+[supadrift](https://github.com/wojnarowicz-dev/supadrift) compares Supabase
+migrations with the live database.
 
 ---
 
@@ -180,7 +139,7 @@ one part of this tool exists.
 
 ---
 
-## What one run looks like
+## A run on a real project
 
     $ said-vs-done say <text-dir>
 
@@ -211,8 +170,8 @@ the fixtures used in the examples below, clone instead:
 
     git clone <this repo> && cd said-vs-done
 
-No dependencies. Node 18 or newer — the dictionary uses lookbehind, and nothing
-else needs anything.
+Zero runtime dependencies. Node 18 or newer — the dictionary uses lookbehind,
+and nothing else needs anything.
 
     $ said-vs-done --help
 
@@ -676,7 +635,7 @@ and both were found by the same rule that produced every false alarm.
 
 The parser, the run snapshot, the diff between runs, the exclusion and mute
 mechanism, the golden and resilience patterns are taken from
-[odd-one-out](../odd-one-out) unchanged. The two tools differ in what they
+[odd-one-out](https://github.com/wojnarowicz-dev/odd-one-out) unchanged. The two tools differ in what they
 **measure**, not in how they read a flag or write a run to disk, and a second
 implementation of that layer would be a second place to fix.
 

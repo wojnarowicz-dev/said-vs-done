@@ -12,6 +12,7 @@
     "bin",
     "src",
     "README.md",
+    "CHANGELOG.md",
     "LICENSE"
   ],
   "repository": {
@@ -51,6 +52,11 @@
     "polish",
     "english",
     "german",
-    "spanish"
+    "spanish",
+    "spec-checking",
+    "docs-vs-code",
+    "traceability",
+    "zero-dependency",
+    "cli"
   ]
 }
