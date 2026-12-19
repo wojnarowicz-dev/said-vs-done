@@ -56,20 +56,28 @@ concurrency:
 
 jobs:
   test:
-    name: npm test (node ${{ matrix.node }})
-    runs-on: ubuntu-latest
+    name: npm test (${{ matrix.os }}, node ${{ matrix.node }})
+    runs-on: ${{ matrix.os }}
+
+    defaults:
+      run:
+        # Windows runners default to PowerShell. The exit-code capture below
+        # uses bash (`PIPESTATUS`, `tee`, `grep`), and Git for Windows ships
+        # that shell on the runner.
+        shell: bash
 
     strategy:
-      # BOTH VERSIONS ARE REPORTED. With fail-fast the second is cancelled the
-      # moment the first fails, and "did it break on 18 or on both" is exactly
-      # what the matrix exists to answer.
+      # EVERY CELL IS REPORTED. With fail-fast the rest of the matrix is
+      # cancelled the moment the first cell fails, and "did it break on 18, on
+      # Windows, or on both" is exactly what the matrix exists to answer.
       fail-fast: false
       matrix:
         # 18 is the floor declared in package.json "engines" — the lookbehind
-        # in src/promise.mjs needs it — and 24 is the newer one. If the floor is
-        # wrong this is where it becomes visible, rather than arriving as
-        # somebody else's bug report.
-        node: ['18', '24']
+        # in src/promise.mjs needs it — and 20 and 22 are the current LTS
+        # lines. If the floor is wrong this is where it becomes visible,
+        # rather than arriving as somebody else's bug report.
+        os: [ubuntu-latest, windows-latest]
+        node: ['18', '20', '22']
 
     steps:
       - uses: actions/checkout@v5
@@ -111,6 +119,7 @@ jobs:
         env:
           CODE: ${{ steps.suite.outputs.code }}
           NODE: ${{ matrix.node }}
+          OS: ${{ matrix.os }}
         run: |
           summary() { echo "$1" >> "$GITHUB_STEP_SUMMARY"; }
 
@@ -121,7 +130,7 @@ jobs:
 
           case "$CODE" in
             0)
-              summary "### node $NODE — all ten layers passed"
+              summary "### $OS, node $NODE — all layers passed"
               summary ""
               summary '```'
               grep -E '^(pass|SKIP|FAIL)  |layers\)$' suite.log >> "$GITHUB_STEP_SUMMARY" || true
@@ -131,7 +140,7 @@ jobs:
               # NOT A FAILURE AND NOT A PASS. The job stays green so the badge
               # keeps meaning something, and everything below exists so that
               # green cannot be mistaken for "everything was checked".
-              echo "::warning title=Material unreachable::npm test exited 2 on node $NODE. One or more layers could not reach their material, so they prove nothing. This is not a failure and it is not a pass — see the run summary."
+              echo "::warning title=Material unreachable::npm test exited 2 on $OS, node $NODE. One or more layers could not reach their material, so they prove nothing. This is not a failure and it is not a pass — see the run summary."
 
               # NAMED, ONE BY ONE. The runner only keeps the last few lines of a
               # layer's output, which is enough to say THAT something was
@@ -139,7 +148,7 @@ jobs:
               # again, on its own, and its own words are pasted below.
               node test/known-answers.mjs > known.log 2>&1 || true
 
-              summary "### node $NODE — :warning: some material was unreachable"
+              summary "### $OS, node $NODE — :warning: some material was unreachable"
               summary ""
               summary "\`npm test\` exited **2**. That is neither a pass nor a failure: a layer"
               summary "could not reach what it needed, so it proves nothing about it."
@@ -161,8 +170,8 @@ jobs:
               summary "layer listed above as passing is self-contained. See test/known-answers.mjs"
               ;;
             *)
-              echo "::error title=Tests failed::npm test exited $CODE on node $NODE."
-              summary "### node $NODE — :x: failed"
+              echo "::error title=Tests failed::npm test exited $CODE on $OS, node $NODE."
+              summary "### $OS, node $NODE — :x: failed"
               summary ""
               summary '```'
               echo "${layers:-(no layer lines found)}" >> "$GITHUB_STEP_SUMMARY"
