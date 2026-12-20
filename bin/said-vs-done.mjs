@@ -129,15 +129,18 @@ if (format === 'sarif' || format === 'json' || sarifFile) {
     cleaned.push(rest[i]);
   }
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'svd-fmt-'));
+  const snapPath = userJson ? path.resolve(userJson) : path.join(tmpDir, 'snap.json');
   let child;
   let snapData = null;
   try {
-    const snapPath = userJson ? path.resolve(userJson) : path.join(tmpDir, 'snap.json');
     child = spawnSync(process.execPath, [path.join(SRC, COMMANDS[cmd].module), ...cleaned, '--json', snapPath], {
       encoding: 'utf8',
       maxBuffer: 64 * 1024 * 1024,
     });
-    if (!child.error && !child.signal && child.status !== 2) {
+    // EXIT 2 STILL WRITES A SNAPSHOT ON SOME PATHS (`done` with nothing to
+    // read). Skipping the file here used to throw the requested SARIF away
+    // and print the text report on stderr instead.
+    if (!child.error && !child.signal) {
       try {
         if (fs.existsSync(snapPath) && fs.statSync(snapPath).isFile()) {
           snapData = JSON.parse(fs.readFileSync(snapPath, 'utf8'));
@@ -151,12 +154,30 @@ if (format === 'sarif' || format === 'json' || sarifFile) {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 
-  if (child.error || child.signal || child.status === 2 || !snapData) {
+  // THE TEXT CLI PRINTS SCOPE, CONFIG AND SNAPSHOT WARNINGS ON STDERR.
+  // Capturing the stage must not hide them just because stdout is JSON or SARIF.
+  if (child.stderr) process.stderr.write(child.stderr);
+
+  if (child.error || child.signal) {
     if (child.error) console.error(child.error.message);
-    else if (child.signal) console.error(t('stageSignalError', child.signal));
-    else if (child.stderr) process.stderr.write(child.stderr);
-    else if (child.stdout) process.stderr.write(child.stdout);
-    process.exit(child.status === 2 || child.error || child.signal || !snapData ? 2 : child.status);
+    else console.error(t('stageSignalError', child.signal));
+    process.exit(2);
+  }
+
+  if (!snapData) {
+    if (child.status === 2) {
+      // `say` exits 2 before it writes a snapshot when nothing was read.
+      // Machine formats still owe the caller a document, and `--sarif` still
+      // owes the file a later upload step will look for.
+      snapData = {
+        detector: cmd,
+        root: path.resolve(firstPositional(rest) || process.cwd()),
+        findings: [],
+      };
+    } else {
+      if (child.stdout) process.stderr.write(child.stdout);
+      process.exit(2);
+    }
   }
 
   const sarifDoc = (format === 'sarif' || sarifFile) ? buildSarif(snapData, { baseDir: process.cwd() }) : null;
@@ -172,10 +193,18 @@ if (format === 'sarif' || format === 'json' || sarifFile) {
   let out = '';
   if (format === 'sarif' && sarifDoc) {
     out = JSON.stringify(sarifDoc, null, 2) + '\n';
+    if (child.status === 2 && child.stdout) process.stderr.write(child.stdout);
   } else if (format === 'json') {
     out = JSON.stringify(snapData, null, 2) + '\n';
+    if (child.status === 2 && child.stdout) process.stderr.write(child.stdout);
   } else {
     out = child.stdout || '';
+    // `--sarif` injects `--json` so the wrapper can build the file. The text
+    // report must not then announce a temporary snapshot the caller never asked
+    // for, especially after that directory has already been deleted.
+    if (!userJson) {
+      out = out.split(/\r?\n/).filter((line) => !line.includes(snapPath)).join('\n');
+    }
   }
   const exitCode = child.status ?? 0;
   process.stdout.write(out, () => process.exit(exitCode));

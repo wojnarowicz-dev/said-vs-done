@@ -116,3 +116,55 @@ console.log('said-vs-done — SARIF 2.1.0 tests');
   assert.match(helpOut.stdout, /--mcp/);
   console.log('  PASS  --help documents --format, --sarif, and --mcp');
 }
+
+// 5. Review regressions: stderr on formatted runs, snapshot notice, exit 2 SARIF
+{
+  const missingCfg = spawnSync(process.execPath, [CLI, 'say', SITE, '--config', path.join(ROOT, 'no-such-config.json'), '--lang', 'en', '--format', 'json'], {
+    cwd: ROOT,
+    encoding: 'utf8',
+    timeout: 30000,
+  });
+  assert.ok(missingCfg.status === 0 || missingCfg.status === 1, 'unexpected exit ' + missingCfg.status);
+  assert.match(missingCfg.stderr, /Cannot read the configuration/, 'formatted runs must forward stage stderr');
+  JSON.parse(missingCfg.stdout);
+  console.log('  PASS  --format json forwards configuration fallback warnings on stderr');
+
+  const sarifOut = path.join(os.tmpdir(), 'svd-review-' + process.pid + '.sarif');
+  try { fs.unlinkSync(sarifOut); } catch { /* first run */ }
+  const textSarif = spawnSync(process.execPath, [CLI, 'say', SITE, '--config', CONFIG, '--lang', 'en', '--sarif', sarifOut], {
+    cwd: ROOT,
+    encoding: 'utf8',
+    timeout: 30000,
+  });
+  assert.ok(textSarif.status === 0 || textSarif.status === 1, 'unexpected exit ' + textSarif.status + ': ' + textSarif.stderr);
+  assert.ok(!/run snapshot saved:/.test(textSarif.stdout), 'text --sarif must not leak the injected snapshot path');
+  assert.ok(!/svd-fmt-/.test(textSarif.stdout), 'text --sarif must not name the temporary snapshot directory');
+  assert.equal(JSON.parse(fs.readFileSync(sarifOut, 'utf8')).version, '2.1.0');
+  try { fs.unlinkSync(sarifOut); } catch { /* already gone */ }
+  console.log('  PASS  --sarif with text output keeps the snapshot notice out of the report');
+
+  const emptyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'svd-empty-'));
+  const emptySarif = path.join(os.tmpdir(), 'svd-empty-' + process.pid + '.sarif');
+  try { fs.unlinkSync(emptySarif); } catch { /* first run */ }
+  const emptyRun = spawnSync(process.execPath, [CLI, 'done', emptyDir, '--code', APP, '--lang', 'en', '--format', 'sarif', '--sarif', emptySarif], {
+    cwd: ROOT,
+    encoding: 'utf8',
+    timeout: 30000,
+  });
+  assert.equal(emptyRun.status, 2, 'empty input must keep exit 2');
+  const emptyDoc = JSON.parse(emptyRun.stdout);
+  assert.equal(emptyDoc.version, '2.1.0');
+  assert.ok(fs.existsSync(emptySarif), 'exit 2 must still write the requested SARIF file');
+  assert.equal(JSON.parse(fs.readFileSync(emptySarif, 'utf8')).version, '2.1.0');
+  try { fs.unlinkSync(emptySarif); } catch { /* already gone */ }
+  fs.rmSync(emptyDir, { recursive: true, force: true });
+  console.log('  PASS  exit 2 still emits the requested SARIF document and file');
+}
+
+// 6. GitHub Action: fail-on-findings is about unbacked promises, and the count is actionable
+{
+  const action = fs.readFileSync(path.join(ROOT, 'action.yml'), 'utf8');
+  assert.match(action, /ruleId === ['"]said-vs-done\/no-witness['"]/, 'findings-count must count no-witness, the actionable verdict');
+  assert.match(action, /INPUT_COMMAND" != "say"/, 'say must not fail the step merely because promises were extracted');
+  console.log('  PASS  action.yml counts no-witness findings and does not treat say exit 1 as unbacked promises');
+}
