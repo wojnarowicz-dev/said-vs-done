@@ -196,6 +196,14 @@ const S = {
     pl: 'Podaj kazde repozytorium z implementacja. Projekt rozbity na dwa repozytoria,\nsprawdzony wzgledem jednego z nich, zglasza wlasna baze jako nieistniejaca.',
   },
   'unknownCommand': { en: '!! Unknown command: {0}', pl: '!! Nieznane polecenie: {0}' },
+  'unknownFormat': { en: '!! Unknown --format value: {0} (supported: {1})', pl: '!! Nieznana wartosc opcji: {0} (obslugiwane: {1})' },
+  'sarifWriteError': { en: '!! Failed to write SARIF file "{0}": {1}', pl: '!! Nie udalo sie zapisac pliku SARIF "{0}": {1}' },
+  'snapshotReadError': { en: '!! Failed to read snapshot "{0}": {1}', pl: '!! Nie udalo sie odczytac zapisu "{0}": {1}' },
+  'stageSignalError': { en: '!! Stage terminated by signal {0}', pl: '!! Etap zakonczyl sie sygnalem {0}' },
+  'helpFormatSec': { en: 'OUTPUT & INTEGRATIONS', pl: 'WYJSCIE I INTEGRACJE' },
+  'helpFormatOpt': { en: 'output format on standard output (default: text)', pl: 'wybor postaci wyjscia (domyslnie postac tekstowa)' },
+  'helpSarifOpt': { en: 'write SARIF 2.1.0 report to file', pl: 'zapisz raport SARIF 2.1.0 do pliku' },
+  'helpMcpOpt': { en: 'start MCP server over standard streams', pl: 'uruchom serwer na standardowych strumieniach' },
 };
 
 // Exported for test/lang-check.mjs, which compares the two languages key by key.

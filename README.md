@@ -4,7 +4,7 @@
 [![known answers](https://img.shields.io/badge/known%20answers-0%20of%203%20checked%20in%20CI-lightgrey)](test/known-answers.mjs)
 [![dependencies](https://img.shields.io/badge/dependencies-0-brightgreen)](package.json)
 
-The green badge covers **10 of the 11 layers**, on Node 18, 20 and 22, on
+The green badge covers **12 of the 13 layers**, on Node 18, 20 and 22, on
 Ubuntu and Windows. The grey badge beside it is the eleventh, and what green
 does not cover: all three known answers need two private checkouts, so CI runs
 them, finds no material, and reports **exit 2 — neither a pass nor a failure**.
@@ -377,7 +377,7 @@ line exists and still says what the citation claims.
 
 Each catches something none of the others can.
 
-<!-- svd:claim name=testLayers value=11 -->
+<!-- svd:claim name=testLayers value=13 -->
 
 | layer | what only it can catch |
 |---|---|
@@ -640,3 +640,55 @@ mechanism, the golden and resilience patterns are taken from
 implementation of that layer would be a second place to fix.
 
 MIT.
+
+## GitHub Actions + Code Scanning (SARIF)
+
+Verify documentation promises against code on every pull request and upload SARIF 2.1.0 alerts directly to GitHub Code Scanning:
+
+```yaml
+name: Promise Drift Audit
+on: [pull_request]
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  said-vs-done:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: wojnarowicz-dev/said-vs-done@main
+        with:
+          command: done
+          path: docs
+          code: src
+          format: sarif
+          sarif-file: said-vs-done.sarif
+          fail-on-findings: true
+      - uses: github/codeql-action/upload-sarif@v3
+        if: always()
+        with:
+          sarif_file: said-vs-done.sarif
+```
+
+Generate SARIF 2.1.0 locally:
+
+```bash
+npx said-vs-done done ./examples/hook --code ./examples/hook --format sarif
+```
+
+## MCP Server (Claude Code / Cursor)
+
+`said-vs-done` includes a built-in zero-dependency stdio MCP server (`--mcp` or `mcp`) exposing `said_vs_done_say` and `said_vs_done_done` to AI coding agents:
+
+```json
+{
+  "mcpServers": {
+    "said-vs-done": {
+      "command": "npx",
+      "args": ["-y", "said-vs-done", "--mcp"]
+    }
+  }
+}
+```

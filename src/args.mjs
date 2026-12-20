@@ -78,7 +78,7 @@ export function hasFlag(argv, name) {
  * invisible in the numbers. A new value-taking flag MUST be added here.
  */
 export const VALUE_FLAGS = new Set([
-  'json', 'lang', 'config', 'top', 'tier', 'area', 'only', 'group', 'text',
+  'json', 'lang', 'config', 'top', 'tier', 'area', 'only', 'group', 'text', 'format', 'sarif',
 ]);
 
 /**

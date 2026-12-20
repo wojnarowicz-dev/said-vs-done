@@ -36,6 +36,11 @@ export function help(COMMANDS, code = 0) {
   // wiring a build. `2` is the one that matters, and the distinction under it
   // is the one this tool needs: a question it cannot answer is not a failure
   // to look.
+  w(t('helpFormatSec'));
+  w('  --format <text|json|sarif>  ' + t('helpFormatOpt'));
+  w('  --sarif <file>              ' + t('helpSarifOpt'));
+  w('  --mcp (mcp)                 ' + t('helpMcpOpt'));
+  w('');
   w(t('usageExitTitle'));
   w(t('usageExit0'));
   w(t('usageExit1'));
