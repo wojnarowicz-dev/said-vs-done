@@ -11,10 +11,13 @@
 // — the drive letter is read as the scheme. Every hand-rolled version of this
 // needs a backslash replacement to work, and that replacement is exactly the
 // kind of thing that survives a copy-paste into a shell one backslash lighter.
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { t } from '../src/lang.mjs';
-import { firstPositional } from '../src/args.mjs';
+import { firstPositional, valueOf } from '../src/args.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SRC = path.join(HERE, '..', 'src');
@@ -51,6 +54,14 @@ const usage = (code = 0) => help(COMMANDS, code);
 
 const [cmd, ...rest] = process.argv.slice(2);
 
+if (cmd === '--mcp' || cmd === 'mcp') {
+  const { startMcpServer } = await import(mod('mcp.mjs'));
+  await new Promise((resolve) => {
+    const rl = startMcpServer(process.stdin, process.stdout);
+    rl.on('close', resolve);
+  });
+  process.exit(0);
+}
 if (!cmd || cmd === '--help' || cmd === '-h' || cmd === 'help') usage(0);
 if (cmd === '--version' || cmd === '-v') {
   const { createRequire } = await import('node:module');
@@ -99,6 +110,76 @@ if (cmd === 'diff') {
     // keeps them was never read.
     for (const c of flagAll(rest, 'code')) requireDirectory(c, '--code <repo>');
   }
+}
+
+const format = String(valueOf(rest, 'format', 'text')).toLowerCase();
+const sarifFile = valueOf(rest, 'sarif');
+if (format !== 'text' && format !== 'json' && format !== 'sarif') {
+  console.error(t('unknownFormat', format, 'text, json, sarif'));
+  process.exit(2);
+}
+
+if (format === 'sarif' || format === 'json' || sarifFile) {
+  const { buildSarif } = await import(mod('sarif.mjs'));
+  const cleaned = [];
+  let userJson = null;
+  for (let i = 0; i < rest.length; i++) {
+    if (rest[i] === '--format' || rest[i] === '--sarif') { i++; continue; }
+    if (rest[i] === '--json') { userJson = rest[i + 1]; i++; continue; }
+    cleaned.push(rest[i]);
+  }
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'svd-fmt-'));
+  let child;
+  let snapData = null;
+  try {
+    const snapPath = userJson ? path.resolve(userJson) : path.join(tmpDir, 'snap.json');
+    child = spawnSync(process.execPath, [path.join(SRC, COMMANDS[cmd].module), ...cleaned, '--json', snapPath], {
+      encoding: 'utf8',
+      maxBuffer: 64 * 1024 * 1024,
+    });
+    if (!child.error && !child.signal && child.status !== 2) {
+      try {
+        if (fs.existsSync(snapPath) && fs.statSync(snapPath).isFile()) {
+          snapData = JSON.parse(fs.readFileSync(snapPath, 'utf8'));
+        }
+      } catch (readErr) {
+        console.error(t('snapshotReadError', snapPath, readErr && readErr.message ? readErr.message : String(readErr)));
+        process.exit(2);
+      }
+    }
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+
+  if (child.error || child.signal || child.status === 2 || !snapData) {
+    if (child.error) console.error(child.error.message);
+    else if (child.signal) console.error(t('stageSignalError', child.signal));
+    else if (child.stderr) process.stderr.write(child.stderr);
+    else if (child.stdout) process.stderr.write(child.stdout);
+    process.exit(child.status === 2 || child.error || child.signal || !snapData ? 2 : child.status);
+  }
+
+  const sarifDoc = (format === 'sarif' || sarifFile) ? buildSarif(snapData, { baseDir: process.cwd() }) : null;
+  if (sarifFile && sarifDoc) {
+    try {
+      fs.mkdirSync(path.dirname(path.resolve(sarifFile)), { recursive: true });
+      fs.writeFileSync(path.resolve(sarifFile), JSON.stringify(sarifDoc, null, 2) + '\n', 'utf8');
+    } catch (writeErr) {
+      console.error(t('sarifWriteError', sarifFile, writeErr && writeErr.message ? writeErr.message : String(writeErr)));
+      process.exit(2);
+    }
+  }
+  let out = '';
+  if (format === 'sarif' && sarifDoc) {
+    out = JSON.stringify(sarifDoc, null, 2) + '\n';
+  } else if (format === 'json') {
+    out = JSON.stringify(snapData, null, 2) + '\n';
+  } else {
+    out = child.stdout || '';
+  }
+  const exitCode = child.status ?? 0;
+  process.stdout.write(out, () => process.exit(exitCode));
+  await new Promise(() => {});
 }
 
 process.argv = [process.argv[0], path.join(SRC, COMMANDS[cmd].module), ...rest];

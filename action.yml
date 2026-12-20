@@ -1,0 +1,86 @@
+name: 'said-vs-done — Documentation & Promise Drift Audit'
+description: 'Verify that promises made in user-facing copy, privacy policies, and docs are backed by witnesses in your code.'
+branding:
+  icon: 'check-circle'
+  color: 'orange'
+
+inputs:
+  command:
+    description: 'Command to run: "done" (verify promises against code) or "say" (extract promises)'
+    required: false
+    default: 'done'
+  path:
+    description: 'Directory containing user-facing copy / documentation'
+    required: false
+    default: '.'
+  code:
+    description: 'Code directory to verify promises against (used when command is "done")'
+    required: false
+    default: '.'
+  format:
+    description: 'Output format: sarif, json, or text'
+    required: false
+    default: 'sarif'
+  sarif-file:
+    description: 'Path to write the SARIF 2.1.0 report file'
+    required: false
+    default: 'said-vs-done.sarif'
+  fail-on-findings:
+    description: 'Fail the workflow step when unbacked promises are found (true or false)'
+    required: false
+    default: 'true'
+
+outputs:
+  findings-count:
+    description: 'Number of actionable findings detected'
+    value: ${{ steps.run.outputs.findings_count }}
+  sarif-file:
+    description: 'Path to the generated SARIF 2.1.0 file'
+    value: ${{ steps.run.outputs.sarif_file }}
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Run said-vs-done
+      id: run
+      shell: bash
+      env:
+        INPUT_COMMAND: ${{ inputs.command }}
+        INPUT_PATH: ${{ inputs.path }}
+        INPUT_CODE: ${{ inputs.code }}
+        INPUT_FORMAT: ${{ inputs.format }}
+        INPUT_SARIF_FILE: ${{ inputs.sarif-file }}
+        INPUT_FAIL_ON_FINDINGS: ${{ inputs.fail-on-findings }}
+      run: |
+        set +e
+        OUT_FILE="$(mktemp "${RUNNER_TEMP:-/tmp}/said-vs-done-output.XXXXXX")"
+        trap 'rm -f "$OUT_FILE"' EXIT
+
+        ARGS=("$INPUT_COMMAND" "$INPUT_PATH")
+        if [ "$INPUT_COMMAND" = "done" ]; then
+          ARGS+=("--code" "$INPUT_CODE")
+        fi
+        ARGS+=("--lang" "en" "--format" "$INPUT_FORMAT")
+        if [ -n "$INPUT_SARIF_FILE" ]; then
+          ARGS+=("--sarif" "$INPUT_SARIF_FILE")
+        fi
+
+        node "${{ github.action_path }}/bin/said-vs-done.mjs" "${ARGS[@]}" > "$OUT_FILE"
+        EXIT_CODE=$?
+        cat "$OUT_FILE"
+
+        FINDINGS_COUNT=0
+        if [ -f "$INPUT_SARIF_FILE" ]; then
+          FINDINGS_COUNT=$(node -e "const d = JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')); const rs = (d.runs && d.runs[0] && d.runs[0].results) ? d.runs[0].results : []; console.log(rs.filter(r => r.kind !== 'pass' && r.ruleId !== 'said-vs-done/covered').length);" "$INPUT_SARIF_FILE" 2>/dev/null || echo 0)
+        fi
+
+        echo "findings_count=$FINDINGS_COUNT" >> "$GITHUB_OUTPUT"
+        echo "sarif_file=$INPUT_SARIF_FILE" >> "$GITHUB_OUTPUT"
+
+        if [ "$EXIT_CODE" -eq 2 ]; then
+          exit 2
+        fi
+        if [ "$INPUT_FAIL_ON_FINDINGS" = "true" ] && [ "$EXIT_CODE" -ne 0 ]; then
+          exit "$EXIT_CODE"
+        fi
+        exit 0

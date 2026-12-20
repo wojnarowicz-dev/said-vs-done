@@ -1,0 +1,118 @@
+// said-vs-done — SARIF 2.1.0 output unit & CLI tests.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { buildSarif, SARIF_SCHEMA } from '../src/sarif.mjs';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.join(HERE, '..');
+const CLI = path.join(ROOT, 'bin', 'said-vs-done.mjs');
+const SITE = path.join(HERE, 'fixtures', 'site');
+const APP = path.join(HERE, 'fixtures', 'app');
+const CONFIG = path.join(HERE, 'fixtures', 'golden.config.json');
+
+console.log('said-vs-done — SARIF 2.1.0 tests');
+
+// 1. Unit test: empty findings
+{
+  const doc = buildSarif({ detector: 'done', root: ROOT, findings: [] }, { version: '0.2.3', baseDir: ROOT });
+  assert.equal(doc.$schema, SARIF_SCHEMA);
+  assert.equal(doc.version, '2.1.0');
+  assert.equal(doc.runs[0].tool.driver.name, 'said-vs-done');
+  assert.equal(doc.runs[0].tool.driver.version, '0.2.3');
+  assert.ok(doc.runs[0].tool.driver.informationUri.startsWith('https://'));
+  assert.deepEqual(doc.runs[0].tool.driver.rules, []);
+  assert.deepEqual(doc.runs[0].results, []);
+  console.log('  PASS  empty findings produce valid SARIF 2.1.0');
+}
+
+// 2. Unit test: severity mapping & covered promises excluded by default
+{
+  const doc = buildSarif({
+    detector: 'done',
+    root: ROOT,
+    findings: [
+      { id: 'f1', rule: 'no-witness', file: 'privacy.html', line: 12, label: 'Data deleted after 30 days' },
+      { id: 'f2', rule: 'inspect', file: 'terms.html', line: 24, label: 'Encrypted at rest' },
+      { id: 'f3', rule: 'covered', file: 'faq.html', line: 5, label: 'No third-party trackers' },
+    ],
+  }, { version: '0.2.3', baseDir: ROOT });
+
+  assert.equal(doc.runs[0].tool.driver.rules.length, 2, 'covered promises must not pollute SARIF rules');
+  assert.equal(doc.runs[0].results.length, 2, 'covered promises must not pollute SARIF results');
+  assert.equal(doc.runs[0].results[0].ruleId, 'said-vs-done/no-witness');
+  assert.equal(doc.runs[0].results[0].level, 'error');
+  assert.equal(doc.runs[0].results[1].ruleId, 'said-vs-done/inspect');
+  assert.equal(doc.runs[0].results[1].level, 'warning');
+  assert.equal(doc.runs[0].results[0].locations[0].physicalLocation.artifactLocation.uri, 'privacy.html');
+  assert.equal(doc.runs[0].results[0].locations[0].physicalLocation.region.startLine, 12);
+
+  const cleanDoc = buildSarif({
+    detector: 'done',
+    root: ROOT,
+    findings: [
+      { id: 'f3', rule: 'covered', file: 'faq.html', line: 5, label: 'No third-party trackers' },
+    ],
+  }, { version: '0.2.3', baseDir: ROOT });
+  assert.equal(cleanDoc.runs[0].results.length, 0, 'clean repo with only covered promises must emit 0 SARIF results');
+  console.log('  PASS  unit builder maps rules, severities, locations, and excludes covered promises');
+}
+
+// 3. CLI test: done --format sarif
+{
+  const r = spawnSync(process.execPath, [CLI, 'done', SITE, '--code', SITE, APP, '--config', CONFIG, '--lang', 'en', '--format', 'sarif'], {
+    cwd: ROOT,
+    encoding: 'utf8',
+    timeout: 30000,
+  });
+  assert.ok(r.status === 0 || r.status === 1, 'unexpected exit ' + r.status + ': ' + r.stderr);
+  const doc = JSON.parse(r.stdout);
+  assert.equal(doc.version, '2.1.0');
+  assert.equal(doc.runs[0].tool.driver.name, 'said-vs-done');
+  assert.ok(doc.runs[0].results.length > 0, 'expected actionable findings on fixture');
+  assert.ok(doc.runs[0].results.every((res) => res.ruleId !== 'said-vs-done/covered'), 'must not emit covered results');
+  console.log('  PASS  CLI done --format sarif outputs valid SARIF 2.1.0 (' + doc.runs[0].results.length + ' actionable results)');
+}
+
+// 4. Regression tests: unknownFormat i18n, EISDIR + temp-dir leak, --sarif dir, --help
+{
+  const badFmt = spawnSync(process.execPath, [CLI, 'say', SITE, '--format', 'bogus'], {
+    cwd: ROOT,
+    encoding: 'utf8',
+    timeout: 15000,
+  });
+  assert.equal(badFmt.status, 2);
+  assert.ok(!badFmt.stderr.includes('[[unknownFormat]]'), 'must not print missing i18n key: ' + badFmt.stderr);
+  assert.match(badFmt.stderr, /bogus/);
+  console.log('  PASS  invalid --format prints localized error (no [[unknownFormat]])');
+
+  const beforeDirs = new Set(fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith('svd-fmt-')));
+  const eisdir = spawnSync(process.execPath, [CLI, 'say', SITE, '--format', 'sarif', '--json', os.tmpdir()], {
+    cwd: ROOT,
+    encoding: 'utf8',
+    timeout: 30000,
+  });
+  const afterDirs = fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith('svd-fmt-') && !beforeDirs.has(n));
+  assert.equal(eisdir.status, 2, 'Expected exit code 2 on directory --json; got ' + eisdir.status);
+  assert.ok(!eisdir.stderr.includes('EISDIR: illegal operation on a directory, read'), 'must not crash with unhandled EISDIR read');
+  assert.equal(afterDirs.length, 0, 'temp dir leaked: ' + afterDirs.join(', '));
+  console.log('  PASS  --format sarif --json <dir> exits 2 cleanly without temp-dir leak');
+
+  const badSarif = spawnSync(process.execPath, [CLI, 'say', SITE, '--sarif', os.tmpdir()], {
+    cwd: ROOT,
+    encoding: 'utf8',
+    timeout: 30000,
+  });
+  assert.equal(badSarif.status, 2);
+  console.log('  PASS  --sarif <dir> exits 2 cleanly');
+
+  const helpOut = spawnSync(process.execPath, [CLI, '--help'], { cwd: ROOT, encoding: 'utf8', timeout: 15000 });
+  assert.equal(helpOut.status, 0);
+  assert.match(helpOut.stdout, /--format/);
+  assert.match(helpOut.stdout, /--sarif/);
+  assert.match(helpOut.stdout, /--mcp/);
+  console.log('  PASS  --help documents --format, --sarif, and --mcp');
+}

@@ -1,0 +1,134 @@
+// said-vs-done — SARIF 2.1.0 output builder (zero external dependencies).
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const PKG = require('../package.json');
+
+export const SARIF_SCHEMA = 'https://raw.githubusercontent.com/oasis-tcs/sarif-spec/main/sarif-2.1/schema/sarif-schema-2.1.0.json';
+export const INFO_URI = 'https://github.com/wojnarowicz-dev/said-vs-done';
+
+const LEVEL_BY_RULE = {
+  'no-witness': 'error',
+  inspect: 'warning',
+  covered: 'note',
+  elsewhere: 'note',
+};
+
+const DESC_BY_RULE = {
+  'no-witness': {
+    name: 'PromiseWithoutWitness',
+    short: 'User-facing promise has no supporting witness in the scanned code.',
+    full: 'A concrete promise found in user-facing documentation, UI, or legal copy has no matching implementation witness in the scanned repositories.',
+  },
+  inspect: {
+    name: 'PromiseNeedsInspection',
+    short: 'User-facing promise has partial evidence and requires manual verification.',
+    full: 'A promise found in user-facing copy matched an area in code, but specific numbers or guarantees could not be verified mechanically.',
+  },
+  covered: {
+    name: 'PromiseCovered',
+    short: 'User-facing promise is backed by a witness in code.',
+    full: 'A promise found in user-facing copy has a matching implementation witness in the scanned code.',
+  },
+  elsewhere: {
+    name: 'PromiseElsewhere',
+    short: 'User-facing promise falls outside the scanned repository scope.',
+    full: 'A promise found in user-facing copy refers to a system or policy outside the scanned code roots.',
+  },
+};
+
+function fingerprintOf(ruleId, file, line, anchor) {
+  return crypto.createHash('sha256')
+    .update([ruleId, file, String(line || 1), anchor || ''].join('\x1f'))
+    .digest('hex')
+    .slice(0, 16);
+}
+
+function toRelativeUri(filePath, rootDir, baseDir) {
+  if (!filePath) return '';
+  const abs = path.isAbsolute(filePath)
+    ? filePath
+    : path.resolve(rootDir || process.cwd(), filePath);
+  const rel = path.relative(baseDir || process.cwd(), abs);
+  return rel.split(path.sep).join('/');
+}
+
+/**
+ * Build a valid SARIF 2.1.0 document from a said-vs-done snapshot.
+ *
+ * @param {{ detector?: string, root?: string, findings?: Array<object> }} snapshot
+ * @param {{ version?: string, baseDir?: string }} [opts]
+ */
+export function buildSarif(snapshot = {}, opts = {}) {
+  const version = opts.version || PKG.version;
+  const detector = snapshot.detector || 'done';
+  const rootDir = snapshot.root ? path.resolve(snapshot.root) : process.cwd();
+  const baseDir = opts.baseDir ? path.resolve(opts.baseDir) : process.cwd();
+  const rawFindings = Array.isArray(snapshot.findings) ? snapshot.findings : [];
+  const findings = opts.includeCovered
+    ? rawFindings
+    : rawFindings.filter((f) => f && f.rule !== 'covered');
+
+  const usedRules = [];
+  const ruleIndexById = new Map();
+
+  const results = findings.map((f) => {
+    const rawRule = f.rule || 'promise';
+    const ruleId = 'said-vs-done/' + rawRule;
+    const level = LEVEL_BY_RULE[rawRule] || 'note';
+    if (!ruleIndexById.has(ruleId)) {
+      const desc = DESC_BY_RULE[rawRule] || {
+        name: rawRule.replace(/[^a-zA-Z0-9_]/g, '_'),
+        short: 'Promise extracted by said-vs-done (' + rawRule + ').',
+        full: 'User-facing promise or compliance claim reported by said-vs-done under category ' + rawRule + '.',
+      };
+      ruleIndexById.set(ruleId, usedRules.length);
+      usedRules.push({ id: ruleId, level, ...desc });
+    }
+    const line = Math.max(1, Number(f.line) || 1);
+    const uri = toRelativeUri(f.file || '', rootDir, baseDir);
+    const msg = f.label || (detector + '/' + rawRule + (f.anchor ? ': ' + f.anchor : ''));
+    const entry = {
+      ruleId,
+      ruleIndex: ruleIndexById.get(ruleId),
+      level,
+      message: { text: msg },
+      partialFingerprints: {
+        saidVsDoneKey: f.id || fingerprintOf(ruleId, uri, line, f.anchor),
+      },
+    };
+    if (uri) {
+      entry.locations = [{
+        physicalLocation: {
+          artifactLocation: { uri },
+          region: { startLine: line },
+        },
+      }];
+    }
+    return entry;
+  });
+
+  return {
+    $schema: SARIF_SCHEMA,
+    version: '2.1.0',
+    runs: [{
+      tool: {
+        driver: {
+          name: 'said-vs-done',
+          version,
+          informationUri: INFO_URI,
+          rules: usedRules.map((r) => ({
+            id: r.id,
+            name: r.name,
+            shortDescription: { text: r.short },
+            fullDescription: { text: r.full },
+            defaultConfiguration: { level: r.level },
+          })),
+        },
+      },
+      results,
+    }],
+  };
+}
