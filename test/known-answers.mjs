@@ -33,8 +33,8 @@
 // "everything checks out" must not look alike.
 //
 // MATERIAL lives in two private repositories. Paths are overridable:
-//     SVD_WEB   VideoAnalyzerProWeb checkout
-//     SVD_APP   VideoAudioAnalyzer checkout
+//     SVD_WEB   website checkout
+//     SVD_APP   program checkout
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -48,8 +48,8 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 // path carries one machine's account name into a public repository and is wrong
 // for everybody else anyway.
 const NEXT_TO = path.join(HERE, '..', '..');
-const WEB = process.env.SVD_WEB || path.join(NEXT_TO, 'VideoAnalyzerProWeb');
-const APP = process.env.SVD_APP || path.join(NEXT_TO, 'VideoAudioAnalyzer');
+const WEB = process.env.SVD_WEB || path.join(NEXT_TO, 'svd-web');
+const APP = process.env.SVD_APP || path.join(NEXT_TO, 'svd-app');
 const TEXT = path.join(WEB, 'main', 'src', 'web');
 
 const exists = p => { try { return fs.existsSync(p); } catch { return false; } };

@@ -1,0 +1,10 @@
+{
+  "name": "said-vs-done",
+  "version": "0.3.0",
+  "description": "Check whether customer-facing promises are kept by the code.",
+  "author": {
+    "name": "wojnarowicz-dev"
+  },
+  "license": "MIT",
+  "skills": "./skills/said-vs-done"
+}
