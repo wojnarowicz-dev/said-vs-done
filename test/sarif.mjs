@@ -225,4 +225,26 @@ console.log('said-vs-done — SARIF 2.1.0 tests');
   try { fs.unlinkSync(leftover); } catch { /* already gone */ }
   try { fs.unlinkSync(leftoverSarif); } catch { /* already gone */ }
   console.log('  PASS  exit 2 ignores leftover --json snapshots, including unreadable ones');
+
+  const emptyCode = fs.mkdtempSync(path.join(os.tmpdir(), 'svd-nocode-'));
+  const honest = spawnSync(process.execPath, [CLI, 'done', SITE, '--code', emptyCode, '--config', CONFIG, '--lang', 'en', '--format', 'sarif'], {
+    cwd: ROOT,
+    encoding: 'utf8',
+    timeout: 30000,
+  });
+  assert.equal(honest.status, 2);
+  const honestDoc = JSON.parse(honest.stdout);
+  assert.ok(honestDoc.runs[0].results.length > 0, 'done against an empty code dir still reports findings');
+
+  const hidden = spawnSync(process.execPath, [CLI, 'done', SITE, '--code', emptyCode, '--config', CONFIG, '--lang', 'en', '--format', 'sarif', '--json', os.tmpdir()], {
+    cwd: ROOT,
+    encoding: 'utf8',
+    timeout: 30000,
+  });
+  assert.equal(hidden.status, 2);
+  const hiddenDoc = JSON.parse(hidden.stdout);
+  assert.equal(hiddenDoc.runs[0].results.length, honestDoc.runs[0].results.length,
+    'failed --json write must not replace done findings with an empty SARIF report');
+  fs.rmSync(emptyCode, { recursive: true, force: true });
+  console.log('  PASS  done exit 2 with a failed --json write keeps the real SARIF findings');
 }

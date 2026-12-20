@@ -14,41 +14,14 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { t, messages } from '../src/lang.mjs';
+import { t } from '../src/lang.mjs';
 import { firstPositional, valueOf } from '../src/args.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SRC = path.join(HERE, '..', 'src');
 const mod = f => pathToFileURL(path.join(SRC, f)).href;
-
-function snapshotStamp(file) {
-  try {
-    const st = fs.statSync(file);
-    if (!st.isFile()) return { kind: 'not-file' };
-    return {
-      kind: 'file',
-      hash: crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex'),
-    };
-  } catch {
-    return { kind: 'missing' };
-  }
-}
-
-function snapshotWasRewritten(before, after) {
-  return after.kind === 'file' && (before.kind !== 'file' || after.hash !== before.hash);
-}
-
-function textHasMessage(text, key) {
-  const entry = messages[key];
-  if (!entry || !text) return false;
-  return [entry.en, entry.pl].some((sample) => {
-    const needle = String(sample).split('{')[0].trim();
-    return needle.length > 0 && text.includes(needle);
-  });
-}
 
 const COMMANDS = {
   say: {
@@ -156,8 +129,21 @@ if (format === 'sarif' || format === 'json' || sarifFile) {
     cleaned.push(rest[i]);
   }
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'svd-fmt-'));
-  const snapPath = userJson ? path.resolve(userJson) : path.join(tmpDir, 'snap.json');
-  const snapBefore = snapshotStamp(snapPath);
+  // ALWAYS SNAPSHOT INTO A FRESH TEMP FILE. Pointing the stage at the caller's
+  // `--json` path mixed three different failures into one missing file: `say`
+  // exiting 2 before rewriting a leftover baseline, a write onto a directory,
+  // and `done` printing `summaryUnread` after a completed scan. The temp file
+  // is empty at the start, so whatever appears there belongs to this run.
+  const snapPath = path.join(tmpDir, 'snap.json');
+  if (userJson) {
+    try {
+      const previous = path.resolve(userJson);
+      if (fs.existsSync(previous) && fs.statSync(previous).isFile()) {
+        fs.copyFileSync(previous, snapPath);
+      }
+    } catch { /* an unreadable baseline is the stage's warning to print */ }
+  }
+  const snapBefore = fs.existsSync(snapPath) ? fs.readFileSync(snapPath) : null;
   let child;
   let snapData = null;
   let snapReadError = null;
@@ -166,12 +152,17 @@ if (format === 'sarif' || format === 'json' || sarifFile) {
       encoding: 'utf8',
       maxBuffer: 64 * 1024 * 1024,
     });
-    // ONLY A FILE THIS RUN WROTE IS THIS RUN'S SNAPSHOT. `say` can exit 2
-    // before rewriting `--json`, and a failed write leaves the previous file
-    // in place. Reading whatever is already there would report an earlier run.
-    if (!child.error && !child.signal && snapshotWasRewritten(snapBefore, snapshotStamp(snapPath))) {
+    if (!child.error && !child.signal) {
       try {
-        snapData = JSON.parse(fs.readFileSync(snapPath, 'utf8'));
+        if (fs.existsSync(snapPath) && fs.statSync(snapPath).isFile()) {
+          const snapAfter = fs.readFileSync(snapPath);
+          // A copied baseline is not this run's result. `say` can exit 2
+          // before rewriting `--json`, and the copied bytes would then look
+          // like a finished scan of the empty directory.
+          if (!snapBefore || !snapAfter.equals(snapBefore)) {
+            snapData = JSON.parse(snapAfter.toString('utf8'));
+          }
+        }
       } catch (readErr) {
         snapReadError = readErr;
       }
@@ -196,8 +187,7 @@ if (format === 'sarif' || format === 'json' || sarifFile) {
   }
 
   if (!snapData) {
-    const nothingRead = child.status === 2 && textHasMessage(child.stdout, 'summaryUnread');
-    if (nothingRead) {
+    if (cmd === 'say' && child.status === 2) {
       // `say` exits 2 before it writes a snapshot when nothing was read.
       // Machine formats still owe the caller a document, and `--sarif` still
       // owes the file a later upload step will look for.
@@ -207,10 +197,26 @@ if (format === 'sarif' || format === 'json' || sarifFile) {
         findings: [],
       };
     } else {
-      // A failed `--json` write also exits 2, and the stage may still have
-      // found promises. An empty SARIF document would call that a clean run.
       if (child.stdout) process.stderr.write(child.stdout);
       process.exit(2);
+    }
+  }
+
+  let userJsonFailed = false;
+  if (userJson) {
+    try {
+      const target = path.resolve(userJson);
+      if (fs.existsSync(target) && fs.statSync(target).isDirectory()) {
+        const e = new Error('cannot write over a directory');
+        e.code = 'EISDIR';
+        throw e;
+      }
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.writeFileSync(target, JSON.stringify(snapData, null, 2) + '\n', 'utf8');
+    } catch (writeErr) {
+      userJsonFailed = true;
+      console.error(t('snapshotWriteFailed', userJson, writeErr.code || (writeErr && writeErr.message ? writeErr.message : String(writeErr))));
+      if (writeErr.code === 'EISDIR') console.error(t('snapshotWriteHintDir'));
     }
   }
 
@@ -236,11 +242,9 @@ if (format === 'sarif' || format === 'json' || sarifFile) {
     // `--sarif` injects `--json` so the wrapper can build the file. The text
     // report must not then announce a temporary snapshot the caller never asked
     // for, especially after that directory has already been deleted.
-    if (!userJson) {
-      out = out.split(/\r?\n/).filter((line) => !line.includes(snapPath)).join('\n');
-    }
+    out = out.split(/\r?\n/).filter((line) => !line.includes(snapPath)).join('\n');
   }
-  const exitCode = child.status ?? 0;
+  const exitCode = userJsonFailed ? 2 : (child.status ?? 0);
   process.stdout.write(out, () => process.exit(exitCode));
   await new Promise(() => {});
 }
