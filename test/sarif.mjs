@@ -291,6 +291,41 @@ console.log('said-vs-done — SARIF 2.1.0 tests');
   try { fs.unlinkSync(damaged); } catch { /* already gone */ }
   console.log('  PASS  unreadable --json warning names the caller file, not the temp snapshot');
 
+  const unreadDamaged = path.join(os.tmpdir(), 'svd-unread-damaged-' + process.pid + '.json');
+  fs.writeFileSync(unreadDamaged, 'not-json\n');
+  const emptySayDir = fs.mkdtempSync(path.join(os.tmpdir(), 'svd-empty-unread-'));
+  const emptySayUnread = spawnSync(process.execPath, [CLI, 'say', emptySayDir, '--lang', 'en', '--json', unreadDamaged, '--format', 'sarif'], {
+    cwd: ROOT,
+    encoding: 'utf8',
+    timeout: 30000,
+  });
+  assert.equal(emptySayUnread.status, 2);
+  assert.doesNotMatch(emptySayUnread.stderr, /could not be read|reported as new/,
+    'empty say must not warn about a baseline the stage never compared');
+  fs.writeFileSync(unreadDamaged, 'not-json\n');
+  const emptyDoneUnread = spawnSync(process.execPath, [CLI, 'done', emptySayDir, '--code', APP, '--lang', 'en', '--json', unreadDamaged, '--format', 'sarif'], {
+    cwd: ROOT,
+    encoding: 'utf8',
+    timeout: 30000,
+  });
+  assert.equal(emptyDoneUnread.status, 2);
+  assert.doesNotMatch(emptyDoneUnread.stderr, /could not be read|reported as new/,
+    'done with no sources must not warn about a baseline the stage never compared');
+  fs.writeFileSync(unreadDamaged, 'not-json\n');
+  const emptyCodeUnread = fs.mkdtempSync(path.join(os.tmpdir(), 'svd-nocode-unread-'));
+  const comparedUnread = spawnSync(process.execPath, [CLI, 'done', SITE, '--code', emptyCodeUnread, '--config', CONFIG, '--lang', 'en', '--json', unreadDamaged, '--format', 'sarif'], {
+    cwd: ROOT,
+    encoding: 'utf8',
+    timeout: 30000,
+  });
+  assert.equal(comparedUnread.status, 2);
+  assert.match(comparedUnread.stderr, /could not be read/,
+    'done that compared findings must still warn about an unreadable baseline');
+  fs.rmSync(emptySayDir, { recursive: true, force: true });
+  fs.rmSync(emptyCodeUnread, { recursive: true, force: true });
+  try { fs.unlinkSync(unreadDamaged); } catch { /* already gone */ }
+  console.log('  PASS  unreadable --json warning is printed only when the stage compared the baseline');
+
   const realSnap = path.join(os.tmpdir(), 'svd-real-' + process.pid + '.json');
   const linkSnap = path.join(os.tmpdir(), 'svd-link-' + process.pid + '.json');
   try { fs.unlinkSync(realSnap); } catch { /* first run */ }

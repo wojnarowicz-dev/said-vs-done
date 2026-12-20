@@ -181,23 +181,15 @@ if (format === 'sarif' || format === 'json' || sarifFile) {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 
-  // THE TEXT CLI PRINTS SCOPE, CONFIG AND SNAPSHOT WARNINGS ON STDERR.
-  // Capturing the stage must not hide them just because stdout is JSON or SARIF.
-  if (baselineUnreadable && userJson) {
-    console.error('');
-    console.error(t('snapshotUnreadable', path.resolve(userJson),
-      baselineUnreadable.code || baselineUnreadable.message));
-    console.error(t('snapshotUnreadableHint'));
-  }
-  if (child.stderr) process.stderr.write(child.stderr);
-
   if (child.error || child.signal) {
+    if (child.stderr) process.stderr.write(child.stderr);
     if (child.error) console.error(child.error.message);
     else console.error(t('stageSignalError', child.signal));
     process.exit(2);
   }
 
   if (snapReadError) {
+    if (child.stderr) process.stderr.write(child.stderr);
     console.error(t('snapshotReadError', snapPath, snapReadError && snapReadError.message ? snapReadError.message : String(snapReadError)));
     process.exit(2);
   }
@@ -220,6 +212,23 @@ if (format === 'sarif' || format === 'json' || sarifFile) {
       process.exit(2);
     }
   }
+
+  // THE TEXT CLI PRINTS THE UNREADABLE-BASELINE WARNING ONLY FROM prepare(),
+  // after sources were read and the previous snapshot was actually compared.
+  // `say` exits 2 before that, and `done` with no sources writes an unread
+  // snapshot whose counts stay empty. Warning on those paths claims the
+  // results are new even though nothing was compared.
+  const stageCompared = !inventedEmpty && snapData && snapData.counts
+    && typeof snapData.counts === 'object' && Object.keys(snapData.counts).length > 0;
+  if (baselineUnreadable && userJson && stageCompared) {
+    console.error('');
+    console.error(t('snapshotUnreadable', path.resolve(userJson),
+      baselineUnreadable.code || baselineUnreadable.message));
+    console.error(t('snapshotUnreadableHint'));
+  }
+  // THE TEXT CLI PRINTS SCOPE, CONFIG AND SNAPSHOT WARNINGS ON STDERR.
+  // Capturing the stage must not hide them just because stdout is JSON or SARIF.
+  if (child.stderr) process.stderr.write(child.stderr);
 
   let userJsonFailed = false;
   if (userJson && !inventedEmpty) {
