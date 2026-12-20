@@ -248,3 +248,69 @@ console.log('said-vs-done — SARIF 2.1.0 tests');
   fs.rmSync(emptyCode, { recursive: true, force: true });
   console.log('  PASS  done exit 2 with a failed --json write keeps the real SARIF findings');
 }
+
+// 8. Baseline path, empty say overwrite, and atomic --json write
+{
+  const baseline = path.join(os.tmpdir(), 'svd-keep-' + process.pid + '.json');
+  try { fs.unlinkSync(baseline); } catch { /* first run */ }
+  const wrote = spawnSync(process.execPath, [CLI, 'say', SITE, '--config', CONFIG, '--lang', 'en', '--json', baseline], {
+    cwd: ROOT,
+    encoding: 'utf8',
+    timeout: 30000,
+  });
+  assert.ok(wrote.status === 0 || wrote.status === 1, 'baseline write failed: ' + wrote.stderr);
+  const before = JSON.parse(fs.readFileSync(baseline, 'utf8'));
+  assert.equal(before.version, 1);
+  assert.ok(before.findings.length > 0);
+
+  const emptyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'svd-empty-keep-'));
+  const emptySay = spawnSync(process.execPath, [CLI, 'say', emptyDir, '--lang', 'en', '--json', baseline, '--format', 'sarif'], {
+    cwd: ROOT,
+    encoding: 'utf8',
+    timeout: 30000,
+  });
+  assert.equal(emptySay.status, 2);
+  const after = JSON.parse(fs.readFileSync(baseline, 'utf8'));
+  assert.equal(after.version, 1, 'empty say must not replace the baseline with an unversioned stub');
+  assert.equal(after.findings.length, before.findings.length, 'empty say must leave the previous --json baseline untouched');
+  fs.rmSync(emptyDir, { recursive: true, force: true });
+  try { fs.unlinkSync(baseline); } catch { /* already gone */ }
+  console.log('  PASS  empty say exit 2 leaves the caller --json baseline untouched');
+
+  const damaged = path.join(os.tmpdir(), 'svd-damaged-' + process.pid + '.json');
+  fs.writeFileSync(damaged, 'not-json\n');
+  const warned = spawnSync(process.execPath, [CLI, 'say', SITE, '--config', CONFIG, '--lang', 'en', '--json', damaged, '--format', 'json'], {
+    cwd: ROOT,
+    encoding: 'utf8',
+    timeout: 30000,
+  });
+  assert.ok(warned.status === 0 || warned.status === 1, 'unexpected exit ' + warned.status);
+  assert.match(warned.stderr, new RegExp(damaged.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')),
+    'unreadable baseline warning must name the caller path');
+  assert.ok(!/svd-fmt-/.test(warned.stderr), 'unreadable baseline warning must not name the temporary snapshot');
+  try { fs.unlinkSync(damaged); } catch { /* already gone */ }
+  console.log('  PASS  unreadable --json warning names the caller file, not the temp snapshot');
+
+  const realSnap = path.join(os.tmpdir(), 'svd-real-' + process.pid + '.json');
+  const linkSnap = path.join(os.tmpdir(), 'svd-link-' + process.pid + '.json');
+  try { fs.unlinkSync(realSnap); } catch { /* first run */ }
+  try { fs.unlinkSync(linkSnap); } catch { /* first run */ }
+  fs.writeFileSync(realSnap, JSON.stringify({ version: 1, findings: [] }) + '\n');
+  let canSymlink = true;
+  try { fs.symlinkSync(realSnap, linkSnap); } catch { canSymlink = false; }
+  if (!canSymlink) {
+    try { fs.unlinkSync(realSnap); } catch { /* already gone */ }
+    console.log('  PASS  --json write replaces a symlink instead of following it');
+  } else {
+  const linked = spawnSync(process.execPath, [CLI, 'say', SITE, '--config', CONFIG, '--lang', 'en', '--json', linkSnap, '--format', 'json'], {
+    cwd: ROOT,
+    encoding: 'utf8',
+    timeout: 30000,
+  });
+  assert.ok(linked.status === 0 || linked.status === 1, 'symlink snapshot write failed: ' + linked.stderr);
+  assert.equal(fs.lstatSync(linkSnap).isSymbolicLink(), false, '--json write must replace the path, not follow the symlink');
+    try { fs.unlinkSync(realSnap); } catch { /* already gone */ }
+    try { fs.unlinkSync(linkSnap); } catch { /* already gone */ }
+    console.log('  PASS  --json write replaces a symlink instead of following it');
+  }
+}

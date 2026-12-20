@@ -135,13 +135,23 @@ if (format === 'sarif' || format === 'json' || sarifFile) {
   // and `done` printing `summaryUnread` after a completed scan. The temp file
   // is empty at the start, so whatever appears there belongs to this run.
   const snapPath = path.join(tmpDir, 'snap.json');
+  let baselineUnreadable = null;
   if (userJson) {
     try {
       const previous = path.resolve(userJson);
       if (fs.existsSync(previous) && fs.statSync(previous).isFile()) {
+        // COPY ONLY A READABLE BASELINE. The stage names the `--json` path in
+        // its warning; a damaged file copied into the temp snapshot would
+        // name a directory that is deleted before stderr is forwarded.
+        const previousSnap = JSON.parse(fs.readFileSync(previous, 'utf8'));
+        if (!previousSnap || previousSnap.version !== 1) {
+          throw new Error('snapshot version ' + (previousSnap && previousSnap.version));
+        }
         fs.copyFileSync(previous, snapPath);
       }
-    } catch { /* an unreadable baseline is the stage's warning to print */ }
+    } catch (readErr) {
+      baselineUnreadable = readErr;
+    }
   }
   const snapBefore = fs.existsSync(snapPath) ? fs.readFileSync(snapPath) : null;
   let child;
@@ -173,6 +183,12 @@ if (format === 'sarif' || format === 'json' || sarifFile) {
 
   // THE TEXT CLI PRINTS SCOPE, CONFIG AND SNAPSHOT WARNINGS ON STDERR.
   // Capturing the stage must not hide them just because stdout is JSON or SARIF.
+  if (baselineUnreadable && userJson) {
+    console.error('');
+    console.error(t('snapshotUnreadable', path.resolve(userJson),
+      baselineUnreadable.code || baselineUnreadable.message));
+    console.error(t('snapshotUnreadableHint'));
+  }
   if (child.stderr) process.stderr.write(child.stderr);
 
   if (child.error || child.signal) {
@@ -186,11 +202,14 @@ if (format === 'sarif' || format === 'json' || sarifFile) {
     process.exit(2);
   }
 
+  let inventedEmpty = false;
   if (!snapData) {
     if (cmd === 'say' && child.status === 2) {
       // `say` exits 2 before it writes a snapshot when nothing was read.
       // Machine formats still owe the caller a document, and `--sarif` still
-      // owes the file a later upload step will look for.
+      // owes the file a later upload step will look for. The caller's `--json`
+      // baseline stays untouched, which is what `say` itself does on this path.
+      inventedEmpty = true;
       snapData = {
         detector: cmd,
         root: path.resolve(firstPositional(rest) || process.cwd()),
@@ -203,21 +222,9 @@ if (format === 'sarif' || format === 'json' || sarifFile) {
   }
 
   let userJsonFailed = false;
-  if (userJson) {
-    try {
-      const target = path.resolve(userJson);
-      if (fs.existsSync(target) && fs.statSync(target).isDirectory()) {
-        const e = new Error('cannot write over a directory');
-        e.code = 'EISDIR';
-        throw e;
-      }
-      fs.mkdirSync(path.dirname(target), { recursive: true });
-      fs.writeFileSync(target, JSON.stringify(snapData, null, 2) + '\n', 'utf8');
-    } catch (writeErr) {
-      userJsonFailed = true;
-      console.error(t('snapshotWriteFailed', userJson, writeErr.code || (writeErr && writeErr.message ? writeErr.message : String(writeErr))));
-      if (writeErr.code === 'EISDIR') console.error(t('snapshotWriteHintDir'));
-    }
+  if (userJson && !inventedEmpty) {
+    const { writeSnapshot } = await import(mod('snapshot.mjs'));
+    if (!writeSnapshot(userJson, snapData)) userJsonFailed = true;
   }
 
   const sarifDoc = (format === 'sarif' || sarifFile) ? buildSarif(snapData, { baseDir: process.cwd() }) : null;
