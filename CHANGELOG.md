@@ -2,10 +2,9 @@
 
 All notable changes to this project are documented in this file.
 
-## Unreleased
+## 0.3.0 — 2026-12-20
 
-Documentation and packaging only. The tool, the exit codes and the published
-version are unchanged.
+Documentation and packaging. The tool and the exit codes are unchanged.
 
 * `README.md` opens with the problem, CI/npm/MIT badges, a one-command
   `npx said-vs-done` start, and a dark-terminal demo of a real run.

@@ -31,7 +31,7 @@ Clone this repository, then run the example:
 npx said-vs-done done examples/hook --code examples/hook
 ```
 
-![said-vs-done terminal demo](docs/demo.svg)
+![said-vs-done terminal demo](https://raw.githubusercontent.com/wojnarowicz-dev/said-vs-done/main/docs/demo.svg)
 
 ```
 # said-vs-done / done: is there anything in the code that keeps them
@@ -102,7 +102,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: wojnarowicz-dev/said-vs-done@main
+      - uses: wojnarowicz-dev/said-vs-done@v0.3.0
         with:
           command: done
           path: docs
