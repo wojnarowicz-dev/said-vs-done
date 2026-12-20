@@ -322,16 +322,19 @@ const badWf = wf.filter(f => !fs.existsSync(path.join(ROOT, '.github', 'workflow
 check('every workflow named in a badge exists', badWf.length === 0,
   badWf.length ? 'missing: ' + badWf.join(', ') : wf.join(', ') || 'none named');
 
-// Public pages stay isolated from private corpus names and contact addresses.
-const leak = text.match(/VideoAnalyzerProWeb|VideoAudioAnalyzer|@gmail\.com/i);
-check('public docs name no private project or mailbox', !leak,
+// Public pages stay isolated from contact addresses, secrets, and private
+// checkout paths. The detector uses generic shapes only: no private project
+// identifier is written here, even as a negative example.
+const EMAIL = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i;
+const SECRET = /(?:api[_-]?key|secret|password|token)\s*[:=]\s*['"][^'"]+['"]|BEGIN (?:RSA |OPENSSH )?PRIVATE KEY|NODE_AUTH_TOKEN\s*[:=]\s*\S+/i;
+const PRIVATE_PATH = /(?:[A-Za-z]:\\Users\\(?!\.\.\.)[^\\\s'"]+|\/(?:Users|home)\/(?!\.\.\.)[^/\s'"]+)/;
+const leak = text.match(EMAIL) || text.match(SECRET) || text.match(PRIVATE_PATH);
+check('public docs name no mailbox, secret, or private path', !leak,
   leak ? 'found ' + leak[0] : 'clean');
 
 // The rest of the tree stays isolated too: skills, plugin manifests, workflows,
-// and the known-answer contract. The detector strings live in this file, so
-// this file is not scanned.
+// and the known-answer contract.
 {
-  const leakRe = /VideoAnalyzerProWeb|VideoAudioAnalyzer|@gmail\.com|[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i;
   const skip = new Set(['.git', 'node_modules']);
   const hits = [];
   const walk = dir => {
@@ -340,15 +343,14 @@ check('public docs name no private project or mailbox', !leak,
       const full = path.join(dir, name);
       const st = fs.statSync(full);
       if (st.isDirectory()) { walk(full); continue; }
-      if (full === path.join(HERE, 'readme.mjs')) continue;
       if (!/\.(mjs|js|json|md|yml|yaml|svg)$/i.test(name) && name !== 'LICENSE') continue;
       const body = fs.readFileSync(full, 'utf8');
-      const m = body.match(leakRe);
+      const m = body.match(EMAIL) || body.match(SECRET) || body.match(PRIVATE_PATH);
       if (m) hits.push(path.relative(ROOT, full) + ': ' + m[0]);
     }
   };
   walk(ROOT);
-  check('repository names no private project, mailbox, or email', hits.length === 0,
+  check('repository names no mailbox, secret, or private path', hits.length === 0,
     hits.length ? hits.join('; ') : 'clean');
 }
 

@@ -19,16 +19,20 @@ permissions:
 
 jobs:
   publish:
+    # npm 11+ refuses a prerelease publish that has no --tag.
+    if: ${{ !github.event.release.prerelease }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.release.tag_name }}
 
+      # No registry-url. With Trusted Publishing there is no NODE_AUTH_TOKEN,
+      # and setup-node would write a placeholder _authToken that makes npm
+      # skip OIDC and fail with ENEEDAUTH / E401.
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          registry-url: 'https://registry.npmjs.org'
 
       - name: ensure npm >= 11.5.1
         run: |
