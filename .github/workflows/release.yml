@@ -1,0 +1,78 @@
+# said-vs-done — publish to npm from a GitHub Release.
+#
+# Trusted Publishing (OIDC): this workflow stores no npm token. GitHub mints a
+# short-lived id-token; npm accepts it only from this repository and this
+# workflow file. NODE_AUTH_TOKEN is intentionally absent.
+#
+# `npm test` on a clone without the private known-answer checkouts exits 2.
+# That is "could not check", not a failure. Exit 1 still stops the publish.
+
+name: release
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: 'https://registry.npmjs.org'
+
+      - name: ensure npm >= 11.5.1
+        run: |
+          npm install -g npm@latest
+          npm -v
+          node -e "
+            const v = require('child_process').execSync('npm -v', { encoding: 'utf8' }).trim();
+            const [maj, min, pat] = v.split('.').map(Number);
+            const ok = maj > 11 || (maj === 11 && (min > 5 || (min === 5 && pat >= 1)));
+            if (!ok) {
+              console.error('npm ' + v + ' is below 11.5.1, which Trusted Publishing requires');
+              process.exit(1);
+            }
+          "
+
+      - name: npm test
+        run: |
+          set +e
+          npm test
+          code=$?
+          set -e
+          if [ "$code" -eq 0 ]; then
+            exit 0
+          fi
+          if [ "$code" -eq 2 ]; then
+            echo "::warning title=Material unreachable::npm test exited 2. A layer could not reach its material. This is not a failure and it is not a pass."
+            exit 0
+          fi
+          exit "$code"
+
+      - name: README gate
+        run: node test/readme.mjs
+
+      - name: release tag matches package.json
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          tag="${RELEASE_TAG#v}"
+          version="$(node -p "require('./package.json').version")"
+          if [ "$tag" != "$version" ]; then
+            echo "release tag ${RELEASE_TAG} (version ${tag}) does not match package.json ${version}"
+            exit 1
+          fi
+          echo "tag ${RELEASE_TAG} matches package.json ${version}"
+
+      - name: publish
+        run: npm publish --provenance --access public

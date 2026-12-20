@@ -1,0 +1,13 @@
+{
+  "name": "said-vs-done",
+  "owner": {
+    "name": "wojnarowicz-dev"
+  },
+  "plugins": [
+    {
+      "name": "said-vs-done",
+      "source": "./",
+      "description": "Check whether customer-facing promises are kept by the code."
+    }
+  ]
+}

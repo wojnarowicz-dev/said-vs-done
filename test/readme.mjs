@@ -327,6 +327,31 @@ const leak = text.match(/VideoAnalyzerProWeb|VideoAudioAnalyzer|@gmail\.com/i);
 check('public docs name no private project or mailbox', !leak,
   leak ? 'found ' + leak[0] : 'clean');
 
+// The rest of the tree stays isolated too: skills, plugin manifests, workflows,
+// and the known-answer contract. The detector strings live in this file, so
+// this file is not scanned.
+{
+  const leakRe = /VideoAnalyzerProWeb|VideoAudioAnalyzer|@gmail\.com|[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i;
+  const skip = new Set(['.git', 'node_modules']);
+  const hits = [];
+  const walk = dir => {
+    for (const name of fs.readdirSync(dir)) {
+      if (skip.has(name)) continue;
+      const full = path.join(dir, name);
+      const st = fs.statSync(full);
+      if (st.isDirectory()) { walk(full); continue; }
+      if (full === path.join(HERE, 'readme.mjs')) continue;
+      if (!/\.(mjs|js|json|md|yml|yaml|svg)$/i.test(name) && name !== 'LICENSE') continue;
+      const body = fs.readFileSync(full, 'utf8');
+      const m = body.match(leakRe);
+      if (m) hits.push(path.relative(ROOT, full) + ': ' + m[0]);
+    }
+  };
+  walk(ROOT);
+  check('repository names no private project, mailbox, or email', hits.length === 0,
+    hits.length ? hits.join('; ') : 'clean');
+}
+
 console.log('\n  ' + (failed ? failed + ' failed' : 'the README agrees with the tool'));
 if (failed) {
   console.log('\n  The code is the fact and the README is the claim. Fix the claim, or fix the');
