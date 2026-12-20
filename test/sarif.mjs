@@ -168,3 +168,61 @@ console.log('said-vs-done — SARIF 2.1.0 tests');
   assert.match(action, /INPUT_COMMAND" != "say"/, 'say must not fail the step merely because promises were extracted');
   console.log('  PASS  action.yml counts no-witness findings and does not treat say exit 1 as unbacked promises');
 }
+
+// 7. Exit 2 must not invent an empty report or reuse a leftover --json snapshot
+{
+  const failedWrite = spawnSync(process.execPath, [CLI, 'say', SITE, '--config', CONFIG, '--lang', 'en', '--format', 'sarif', '--json', os.tmpdir()], {
+    cwd: ROOT,
+    encoding: 'utf8',
+    timeout: 30000,
+  });
+  assert.equal(failedWrite.status, 2);
+  let inventedEmpty = false;
+  try {
+    const doc = JSON.parse(failedWrite.stdout);
+    inventedEmpty = Array.isArray(doc.runs?.[0]?.results) && doc.runs[0].results.length === 0;
+  } catch { /* non-JSON stdout is acceptable on a failed snapshot write */ }
+  assert.equal(inventedEmpty, false, 'failed --json write must not emit an empty SARIF report');
+  console.log('  PASS  failed --json write does not invent an empty SARIF result set');
+
+  const leftover = path.join(os.tmpdir(), 'svd-leftover-' + process.pid + '.json');
+  const leftoverSarif = path.join(os.tmpdir(), 'svd-leftover-' + process.pid + '.sarif');
+  try { fs.unlinkSync(leftover); } catch { /* first run */ }
+  try { fs.unlinkSync(leftoverSarif); } catch { /* first run */ }
+  const baseline = spawnSync(process.execPath, [CLI, 'say', SITE, '--config', CONFIG, '--lang', 'en', '--json', leftover], {
+    cwd: ROOT,
+    encoding: 'utf8',
+    timeout: 30000,
+  });
+  assert.ok(baseline.status === 0 || baseline.status === 1, 'baseline snapshot write failed: ' + baseline.stderr);
+  const previous = JSON.parse(fs.readFileSync(leftover, 'utf8'));
+  assert.ok(previous.findings.length > 0, 'baseline must contain findings');
+
+  const emptyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'svd-empty-left-'));
+  const reused = spawnSync(process.execPath, [CLI, 'say', emptyDir, '--lang', 'en', '--json', leftover, '--format', 'sarif', '--sarif', leftoverSarif], {
+    cwd: ROOT,
+    encoding: 'utf8',
+    timeout: 30000,
+  });
+  assert.equal(reused.status, 2);
+  const reusedDoc = JSON.parse(reused.stdout);
+  assert.equal(reusedDoc.runs[0].results.length, 0, 'exit 2 must not reuse leftover snapshot findings');
+  assert.equal(JSON.parse(fs.readFileSync(leftoverSarif, 'utf8')).runs[0].results.length, 0);
+  fs.rmSync(emptyDir, { recursive: true, force: true });
+
+  fs.writeFileSync(leftover, 'not-json\n');
+  try { fs.unlinkSync(leftoverSarif); } catch { /* already gone */ }
+  const emptyDir2 = fs.mkdtempSync(path.join(os.tmpdir(), 'svd-empty-bad-'));
+  const unread = spawnSync(process.execPath, [CLI, 'say', emptyDir2, '--lang', 'en', '--json', leftover, '--format', 'sarif', '--sarif', leftoverSarif], {
+    cwd: ROOT,
+    encoding: 'utf8',
+    timeout: 30000,
+  });
+  assert.equal(unread.status, 2);
+  assert.equal(JSON.parse(unread.stdout).version, '2.1.0');
+  assert.ok(fs.existsSync(leftoverSarif), 'unreadable leftover --json must not block the exit-2 SARIF file');
+  fs.rmSync(emptyDir2, { recursive: true, force: true });
+  try { fs.unlinkSync(leftover); } catch { /* already gone */ }
+  try { fs.unlinkSync(leftoverSarif); } catch { /* already gone */ }
+  console.log('  PASS  exit 2 ignores leftover --json snapshots, including unreadable ones');
+}

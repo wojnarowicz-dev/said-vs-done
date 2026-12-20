@@ -14,14 +14,41 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { t } from '../src/lang.mjs';
+import { t, messages } from '../src/lang.mjs';
 import { firstPositional, valueOf } from '../src/args.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SRC = path.join(HERE, '..', 'src');
 const mod = f => pathToFileURL(path.join(SRC, f)).href;
+
+function snapshotStamp(file) {
+  try {
+    const st = fs.statSync(file);
+    if (!st.isFile()) return { kind: 'not-file' };
+    return {
+      kind: 'file',
+      hash: crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex'),
+    };
+  } catch {
+    return { kind: 'missing' };
+  }
+}
+
+function snapshotWasRewritten(before, after) {
+  return after.kind === 'file' && (before.kind !== 'file' || after.hash !== before.hash);
+}
+
+function textHasMessage(text, key) {
+  const entry = messages[key];
+  if (!entry || !text) return false;
+  return [entry.en, entry.pl].some((sample) => {
+    const needle = String(sample).split('{')[0].trim();
+    return needle.length > 0 && text.includes(needle);
+  });
+}
 
 const COMMANDS = {
   say: {
@@ -130,24 +157,23 @@ if (format === 'sarif' || format === 'json' || sarifFile) {
   }
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'svd-fmt-'));
   const snapPath = userJson ? path.resolve(userJson) : path.join(tmpDir, 'snap.json');
+  const snapBefore = snapshotStamp(snapPath);
   let child;
   let snapData = null;
+  let snapReadError = null;
   try {
     child = spawnSync(process.execPath, [path.join(SRC, COMMANDS[cmd].module), ...cleaned, '--json', snapPath], {
       encoding: 'utf8',
       maxBuffer: 64 * 1024 * 1024,
     });
-    // EXIT 2 STILL WRITES A SNAPSHOT ON SOME PATHS (`done` with nothing to
-    // read). Skipping the file here used to throw the requested SARIF away
-    // and print the text report on stderr instead.
-    if (!child.error && !child.signal) {
+    // ONLY A FILE THIS RUN WROTE IS THIS RUN'S SNAPSHOT. `say` can exit 2
+    // before rewriting `--json`, and a failed write leaves the previous file
+    // in place. Reading whatever is already there would report an earlier run.
+    if (!child.error && !child.signal && snapshotWasRewritten(snapBefore, snapshotStamp(snapPath))) {
       try {
-        if (fs.existsSync(snapPath) && fs.statSync(snapPath).isFile()) {
-          snapData = JSON.parse(fs.readFileSync(snapPath, 'utf8'));
-        }
+        snapData = JSON.parse(fs.readFileSync(snapPath, 'utf8'));
       } catch (readErr) {
-        console.error(t('snapshotReadError', snapPath, readErr && readErr.message ? readErr.message : String(readErr)));
-        process.exit(2);
+        snapReadError = readErr;
       }
     }
   } finally {
@@ -164,8 +190,14 @@ if (format === 'sarif' || format === 'json' || sarifFile) {
     process.exit(2);
   }
 
+  if (snapReadError) {
+    console.error(t('snapshotReadError', snapPath, snapReadError && snapReadError.message ? snapReadError.message : String(snapReadError)));
+    process.exit(2);
+  }
+
   if (!snapData) {
-    if (child.status === 2) {
+    const nothingRead = child.status === 2 && textHasMessage(child.stdout, 'summaryUnread');
+    if (nothingRead) {
       // `say` exits 2 before it writes a snapshot when nothing was read.
       // Machine formats still owe the caller a document, and `--sarif` still
       // owes the file a later upload step will look for.
@@ -175,6 +207,8 @@ if (format === 'sarif' || format === 'json' || sarifFile) {
         findings: [],
       };
     } else {
+      // A failed `--json` write also exits 2, and the stage may still have
+      // found promises. An empty SARIF document would call that a clean run.
       if (child.stdout) process.stderr.write(child.stdout);
       process.exit(2);
     }
