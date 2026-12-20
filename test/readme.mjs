@@ -35,6 +35,9 @@ import { loadConfig } from '../src/config.mjs';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(HERE, '..');
 const README = path.join(ROOT, 'README.md');
+const REFERENCE = path.join(ROOT, 'docs', 'reference.md');
+const TESTING = path.join(ROOT, 'docs', 'testing.md');
+const DEMO = path.join(ROOT, 'docs', 'demo.svg');
 const CLI = path.join(ROOT, 'bin', 'said-vs-done.mjs');
 const SITE = path.join(HERE, 'fixtures', 'site');
 const APP = path.join(HERE, 'fixtures', 'app');
@@ -52,7 +55,16 @@ if (!fs.existsSync(README)) {
   console.log('  FAIL  there is no README.md');
   process.exit(1);
 }
-const text = fs.readFileSync(README, 'utf8');
+for (const page of [REFERENCE, TESTING, DEMO]) {
+  if (!fs.existsSync(page)) {
+    console.log('  FAIL  missing ' + path.relative(ROOT, page));
+    process.exit(1);
+  }
+}
+const readme = fs.readFileSync(README, 'utf8');
+const reference = fs.readFileSync(REFERENCE, 'utf8');
+const testing = fs.readFileSync(TESTING, 'utf8');
+const text = [readme, reference, testing].join('\n\n');
 
 // ---------------------------------------------------------------- the truths
 const cfg = loadConfig(['--config', CONFIG], SITE);
@@ -261,16 +273,9 @@ check('every npm script named in the README exists', badScripts.length === 0,
 
 // ---------------------------------------------------------------- 5. the badges
 //
-// A GREEN BADGE OVER MATERIAL NOBODY OPENED IS THIS TOOL'S OWN SUBJECT, printed
-// in the one place every visitor looks first. CI cannot reach the two private
-// checkouts the known answers need, so `npm test` exits 2 there and the job is
-// deliberately left green — which would be a lie standing on its own. The
-// second badge is what stops it standing on its own, and a number in a badge
-// rots exactly like a number in prose.
-//
-// So it is measured rather than trusted: the known-answers layer is run again
-// with its material pointed at a path that does not exist, which is precisely
-// the state CI is in, and the badge must agree with what comes back.
+// The first screen carries CI, npm and MIT. Coverage of the known answers lives
+// in docs/testing.md, where a reader who wants the suite can find it, and the
+// numbers there are still measured against a run with no private material.
 const NOWHERE = path.join(ROOT, 'no-such-checkout');
 const ci = spawnSync(process.execPath, [path.join(HERE, 'known-answers.mjs')], {
   cwd: ROOT, encoding: 'utf8', maxBuffer: 1e9, timeout: 120000,
@@ -279,48 +284,48 @@ const ci = spawnSync(process.execPath, [path.join(HERE, 'known-answers.mjs')], {
 const ciOut = (ci.stdout || '') + (ci.stderr || '');
 const ciRows = ciOut.match(/^ {2}(PASS|FAIL|SKIP) /gm) || [];
 const ciSkipped = ciRows.filter(r => r.includes('SKIP')).length;
-const ciCheckable = ciRows.length - ciSkipped;
 
-// The exit code is half the claim: the badge says what CI covers, the code says
-// what CI reports. If this ever came back 0 the badge would be describing a
-// state that no longer happens.
 check('with no material the known answers exit 2', ci.status === 2,
   'exit ' + ci.status + ', ' + ciRows.length + ' answers, ' + ciSkipped + ' skipped');
 
-const badge = text.match(/known%20answers-(\d+)%20of%20(\d+)%20checked%20in%20CI/);
-check('the README carries the CI-coverage badge', !!badge,
-  badge ? badge[1] + ' of ' + badge[2] : 'no known-answers badge found');
+check('the README opens with the CI badge',
+  /actions\/workflows\/ci\.yml\/badge\.svg/.test(readme));
+check('the README opens with the npm badge',
+  /img\.shields\.io\/npm\/v\/said-vs-done/.test(readme));
+check('the README opens with the MIT badge',
+  /badge\/license-MIT/.test(readme));
+check('the README does not carry the known-answers CI badge',
+  !/known%20answers-/.test(readme));
+check('the README embeds the terminal demo',
+  /docs\/demo\.svg/.test(readme) && fs.existsSync(DEMO));
+check('the README links the reference and the testing notes',
+  /docs\/reference\.md/.test(readme) && /docs\/testing\.md/.test(readme));
 
-if (badge) {
-  check('badge: known answers CI can check', Number(badge[1]) === ciCheckable,
-    'badge says ' + badge[1] + ', a run with no material gives ' + ciCheckable);
-  check('badge: known answers in total', Number(badge[2]) === ciRows.length,
-    'badge says ' + badge[2] + ', the layer reports ' + ciRows.length);
-}
+const readmeLines = readme.split(/\r?\n/).length;
+check('the README stays within 150 to 200 lines',
+  readmeLines >= 150 && readmeLines <= 200, readmeLines + ' lines');
 
-// THE SENTENCE BESIDE THE BADGE IS A CLAIM TOO, and the first CI run caught it
-// lying: it said nine layers where eight had run, because `resilience` set its
-// scenario up with a Windows program and skipped on the Linux runner. The
-// number was in prose, next to a badge whose numbers were checked, and prose is
-// exactly where a number rots. So it is derived here instead — every layer but
-// the one that needs private material.
-const covered = text.match(/\*\*(\d+) of the (\d+) layers\*\*/);
-check('the README states what CI covers', !!covered,
+const covered = testing.match(/\*\*(\d+) of the (\d+) layers\*\*/);
+check('docs/testing.md states what CI covers', !!covered,
   covered ? covered[1] + ' of ' + covered[2] : 'no "N of the M layers" claim found');
 
 if (covered) {
-  check('badge prose: layers CI can run', Number(covered[1]) === TRUTH.testLayers - 1,
-    'README says ' + covered[1] + ', the tool has ' + TRUTH.testLayers +
+  check('testing prose: layers CI can run', Number(covered[1]) === TRUTH.testLayers - 1,
+    'testing.md says ' + covered[1] + ', the tool has ' + TRUTH.testLayers +
     ' layers of which known-answers needs private material');
-  check('badge prose: layers in total', Number(covered[2]) === TRUTH.testLayers,
-    'README says ' + covered[2] + ', the tool has ' + TRUTH.testLayers);
+  check('testing prose: layers in total', Number(covered[2]) === TRUTH.testLayers,
+    'testing.md says ' + covered[2] + ', the tool has ' + TRUTH.testLayers);
 }
 
-// The workflow is named in the badge URL, so it has to be there.
 const wf = [...new Set([...text.matchAll(/actions\/workflows\/([\w.-]+)\/badge\.svg/g)].map(m => m[1]))];
 const badWf = wf.filter(f => !fs.existsSync(path.join(ROOT, '.github', 'workflows', f)));
 check('every workflow named in a badge exists', badWf.length === 0,
   badWf.length ? 'missing: ' + badWf.join(', ') : wf.join(', ') || 'none named');
+
+// Public pages stay isolated from private corpus names and contact addresses.
+const leak = text.match(/VideoAnalyzerProWeb|VideoAudioAnalyzer|@gmail\.com/i);
+check('public docs name no private project or mailbox', !leak,
+  leak ? 'found ' + leak[0] : 'clean');
 
 console.log('\n  ' + (failed ? failed + ' failed' : 'the README agrees with the tool'));
 if (failed) {
