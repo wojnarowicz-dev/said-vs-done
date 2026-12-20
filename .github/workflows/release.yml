@@ -64,8 +64,14 @@ jobs:
 
       - name: release tag matches package.json
         env:
-          RELEASE_TAG: ${{ github.ref_name }}
+          # github.ref_name is intermittently empty on `release` runs.
+          # The release payload tag is the value checkout already uses.
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
+          if [ -z "$RELEASE_TAG" ]; then
+            echo "release tag is empty"
+            exit 1
+          fi
           tag="${RELEASE_TAG#v}"
           version="$(node -p "require('./package.json').version")"
           if [ "$tag" != "$version" ]; then
