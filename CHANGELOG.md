@@ -7,6 +7,13 @@ All notable changes to this project are documented in this file.
 Documentation and packaging only. The tool, the exit codes and the published
 version are unchanged.
 
+* `README.md` opens with the problem, CI/npm/MIT badges, a one-command
+  `npx said-vs-done` start, and a dark-terminal demo of a real run.
+* The long notes moved to `docs/reference.md`. Testing, known answers and CI
+  coverage moved to `docs/testing.md`. Nothing those pages described was dropped.
+* The grey known-answers badge and the private-corpus explanation left the top
+  of the README.
+
 * The four "What changed" sections that used to open `README.md` now live here,
   so the first screen of the README is the pitch, a runnable command, and a
   real three-promise run.
