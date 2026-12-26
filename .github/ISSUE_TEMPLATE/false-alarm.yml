@@ -1,0 +1,46 @@
+name: False alarm or missed case
+description: It reported something that is fine, or stayed silent about something that is not.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: This issue is public. Please use a small example instead of private code, and no keys or connection strings.
+  - type: textarea
+    id: sample
+    attributes:
+      label: Minimal public example
+      description: The smallest public sentences and code that show the false alarm or the missed case.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: got
+    attributes:
+      label: What the tool reported
+      description: Paste the output. Name the verdict you got, such as no-witness, inspect or elsewhere, or say that nothing was reported.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+      description: The verdict or finding that should have appeared, and why.
+    validations:
+      required: true
+  - type: input
+    id: command
+    attributes:
+      label: Command
+      description: The exact command you ran.
+      placeholder: "npx said-vs-done done site --code app --lang en"
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: said-vs-done and Node versions.
+      placeholder: "said-vs-done --version, node --version"
+    validations:
+      required: true

@@ -1,0 +1,38 @@
+name: Something broke
+description: A crash, a wrong exit code, or instructions that do not work.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: This issue is public. Please use a small example instead of private code, and no keys or connection strings.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: The crash, the wrong exit code, or the instructions that did not work. Paste the output.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+      description: What should have happened instead.
+    validations:
+      required: true
+  - type: input
+    id: command
+    attributes:
+      label: Command
+      description: The exact command you ran.
+      placeholder: "npx said-vs-done done site --code app --lang en"
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Node version and operating system.
+      placeholder: "for example Node 22, Windows 11"
+    validations:
+      required: true
