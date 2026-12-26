@@ -13,7 +13,16 @@
 // all passes every negative test ever written. So each group carries a control
 // sentence that MUST still be recognised; a run where the negatives pass and
 // the controls fail is a broken dictionary, not a careful one.
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { recognise } from '../src/promise.mjs';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.join(HERE, '..');
+const CLI = path.join(ROOT, 'bin', 'said-vs-done.mjs');
 
 const MUST_NOT = [
   ['pl', 'Systemy i programy to nie problemy.',
@@ -87,7 +96,117 @@ for (const [lang, sentence, area] of MUST) {
   }
 }
 
-console.log('\n  ' + (MUST_NOT.length + MUST.length - failed) + ' passed, ' + failed + ' failed');
+console.log('\n  three false alarms that must stay closed');
+
+const sure = (sentence) => recognise(sentence, 'en').filter(h => h.tier === 'sure');
+
+const check = (name, ok, detail) => {
+  if (!ok) failed++;
+  console.log('    ' + (ok ? 'ok   ' : 'FAIL ') + ' ' + name + (detail ? '  —  ' + detail : ''));
+};
+
+check('"questions and answers" is not a promise to reply',
+  sure('We love reproducible code examples in questions and answers.').length === 0,
+  JSON.stringify(sure('We love reproducible code examples in questions and answers.').map(h => h.area + '/' + h.form)));
+
+check('control: "we answer questions" is still a promise to reply',
+  sure('We answer questions within two days.').some(h => h.area === 'response'),
+  JSON.stringify(sure('We answer questions within two days.').map(h => h.area + '/' + h.form)));
+
+function writeTree(dir, files) {
+  for (const [rel, body] of Object.entries(files)) {
+    const dest = path.join(dir, rel);
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.writeFileSync(dest, body);
+  }
+}
+
+function done(dir) {
+  const out = path.join(dir, 'out.json');
+  const r = spawnSync(process.execPath,
+    [CLI, 'done', dir, '--code', dir, '--lang', 'en', '--json', out, '--top', '0'],
+    { cwd: ROOT, encoding: 'utf8', maxBuffer: 1e9 });
+  let json = null;
+  try { if (fs.existsSync(out)) json = JSON.parse(fs.readFileSync(out, 'utf8')); } catch { json = null; }
+  return { status: r.status, json, text: (r.stdout || '') + (r.stderr || '') };
+}
+
+function verdictFor(json, needle) {
+  const hits = ((json && json.findings) || []).filter(f =>
+    String((f.meta && f.meta.sentence) || f.label || '').includes(needle));
+  return hits[0] ? (hits[0].meta && hits[0].meta.verdict) || hits[0].rule : null;
+}
+
+function withTemp(files, fn) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'svd-neg-'));
+  try {
+    writeTree(dir, files);
+    return fn(dir);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+const delayReadme = 'We keep the 7 day Dependabot delay.\n';
+const delayStore = 'export function persist(value) {\n  localStorage.setItem("cache", value);\n}\n';
+
+{
+  const verdict = withTemp({
+    'README.md': delayReadme,
+    'store.js': delayStore,
+    '.github/dependabot.yml': 'version: 2\nupdates:\n  - package-ecosystem: npm\n    directory: "/"\n    schedule:\n      interval: weekly\n    cooldown:\n      default-days: 7\n',
+  }, (dir) => {
+    const r = done(dir);
+    return verdictFor(r.json, 'Dependabot delay');
+  });
+  check('a delay written in dependabot.yml covers the delay promise',
+    verdict === 'covered', 'verdict=' + verdict);
+}
+
+{
+  const verdict = withTemp({
+    'README.md': delayReadme,
+    'store.js': delayStore,
+    '.github/dependabot.yml': 'version: 2\nupdates:\n  - package-ecosystem: npm\n    directory: "/"\n    schedule:\n      interval: weekly\n    cooldown:\n      default-days: 3\n',
+  }, (dir) => {
+    const r = done(dir);
+    return verdictFor(r.json, 'Dependabot delay');
+  });
+  check('control: a different delay in dependabot.yml is still reported',
+    verdict === 'no-witness', 'verdict=' + verdict);
+}
+
+const removalDoc = '## Dropped the browser field\n\nwe have removed this field.\n';
+const removalVenue = 'export function peek() {\n  return localStorage.getItem("cache");\n}\n';
+
+{
+  const verdict = withTemp({
+    'README.md': removalDoc,
+    'store.js': removalVenue,
+    'package.json': '{\n  "name": "demo",\n  "version": "1.0.0"\n}\n',
+  }, (dir) => {
+    const r = done(dir);
+    return verdictFor(r.json, 'removed this field');
+  });
+  check('a completed removal is covered when the named field is gone',
+    verdict === 'covered', 'verdict=' + verdict);
+}
+
+{
+  const verdict = withTemp({
+    'README.md': removalDoc,
+    'store.js': removalVenue,
+    'package.json': '{\n  "name": "demo",\n  "version": "1.0.0",\n  "browser": "./browser.js"\n}\n',
+  }, (dir) => {
+    const r = done(dir);
+    return verdictFor(r.json, 'removed this field');
+  });
+  check('control: a completed removal is reported when the named field is still there',
+    verdict === 'no-witness', 'verdict=' + verdict);
+}
+
+const total = MUST_NOT.length + MUST.length + 6;
+console.log('\n  ' + (total - failed) + ' passed, ' + failed + ' failed');
 if (failed) {
   console.log('\n  A widening that gains a promise by also gaining one of these is not a gain.');
   process.exit(1);

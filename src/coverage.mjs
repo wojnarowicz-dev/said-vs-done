@@ -336,6 +336,118 @@ function caveat(index) {
   return index.explicit ? null : 'scopeUnset';
 }
 
+function walkRoot(root, visit) {
+  const walk = (dir) => {
+    let entries;
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
+      const p = path.join(dir, e.name);
+      if (SKIP.test(p + path.sep)) continue;
+      if (e.isDirectory()) { walk(p); continue; }
+      visit(p, e.name);
+    }
+  };
+  walk(root);
+}
+
+function promiseSourcePath(promise, index) {
+  const rel = String(promise.file || '').replace(/\\/g, '/');
+  if (!rel) return null;
+  for (const r of index.roots || []) {
+    const candidates = [path.join(r.root, rel)];
+    const prefix = r.label + '/';
+    if (rel.startsWith(prefix)) candidates.push(path.join(r.root, rel.slice(prefix.length)));
+    for (const candidate of candidates) {
+      try {
+        if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) return candidate;
+      } catch { /* unreadable path is the same as a missing one */ }
+    }
+  }
+  return null;
+}
+
+function nameFromHeading(line) {
+  const tick = /`([A-Za-z_$][\w$.-]*)`/.exec(line);
+  if (tick) return tick[1];
+  const named = /\b([A-Za-z_$][\w$.-]*)\s+(?:field|option|property|key)\b/i.exec(line);
+  return named ? named[1] : null;
+}
+
+// A PAST-TENSE REMOVAL NAMES THE THING THAT IS GONE, sometimes only in the
+// heading above the sentence. "we have removed this field" under
+// "## Dropped the browser field" is about `browser`, and that name is what
+// package.json can still be asked about.
+function removedName(promise, index) {
+  const sentence = String(promise.sentence || '');
+  const inSentence = /`([A-Za-z_$][\w$.-]*)`/.exec(sentence);
+  if (inSentence) return inSentence[1];
+
+  const file = promiseSourcePath(promise, index);
+  if (!file) return null;
+  let src;
+  try { src = fs.readFileSync(file, 'utf8'); } catch { return null; }
+  const lines = src.split(/\r?\n/);
+  const start = Math.min(lines.length, Math.max(0, (promise.line || 1) - 1));
+  for (let i = start; i >= 0; i--) {
+    if (!/^\s{0,3}#{1,6}\s/.test(lines[i])) continue;
+    return nameFromHeading(lines[i]);
+  }
+  return null;
+}
+
+function stillPresent(index, promise) {
+  const name = removedName(promise, index);
+  if (name == null) return null;
+  const manifests = [];
+  for (const r of index.roots || []) {
+    walkRoot(r.root, (p, base) => {
+      if (base === 'package.json') manifests.push({ root: r, file: p });
+    });
+  }
+  if (!manifests.length) return null;
+  const re = new RegExp('"' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '"\\s*:');
+  const left = [];
+  for (const m of manifests) {
+    let src;
+    try { src = fs.readFileSync(m.file, 'utf8'); } catch { continue; }
+    const lines = src.split(/\r?\n/);
+    const rel = m.root.label + '/' + path.relative(m.root.root, m.file).replace(/\\/g, '/');
+    for (let i = 0; i < lines.length; i++) {
+      if (!re.test(lines[i])) continue;
+      left.push({ file: rel, line: i + 1, text: lines[i].trim().slice(0, 160) });
+    }
+  }
+  return left;
+}
+
+// YAML IS NOT IN THE CODE INDEX, and a Dependabot cooldown lives there.
+// "We keep the 7 day Dependabot delay" is a storage promise whose number is
+// the delay; `default-days: 7` is the witness, even though no .js file holds it.
+function delayWitness(index, numbers) {
+  if (!numbers.length) return null;
+  const delayRe = /\b(cooldown|default-days|delay)\b/i;
+  const numRe = new RegExp('\\b(' + numbers.join('|') + ')\\b');
+  for (const r of index.roots || []) {
+    const files = [];
+    walkRoot(r.root, (p, base) => {
+      if (/\.ya?ml$/i.test(base)) files.push(p);
+    });
+    for (const f of files) {
+      let src;
+      try { src = fs.readFileSync(f, 'utf8'); } catch { continue; }
+      const lines = src.split(/\r?\n/);
+      const rel = r.label + '/' + path.relative(r.root, f).replace(/\\/g, '/');
+      for (let i = 0; i < lines.length; i++) {
+        if (/^\s*(#|\/\/)/.test(lines[i])) continue;
+        const window = lines.slice(Math.max(0, i - 2), i + 1).join('\n');
+        if (!delayRe.test(window) || !numRe.test(lines[i])) continue;
+        return { file: rel, line: i + 1, text: lines[i].trim().slice(0, 160) };
+      }
+    }
+  }
+  return null;
+}
+
 export function judge(promise, index) {
   const spec = WITNESSES[promise.area];
   const hits = index.hits[promise.area];
@@ -364,12 +476,29 @@ export function judge(promise, index) {
 
   // ---- affirmative: something must do the thing
   if (hits.witness.length === 0) {
+    // A COMPLETED REMOVAL LEAVES NO LINE THAT PERFORMS IT. "we have removed
+    // this field" is kept when the named field is gone from package.json, and
+    // reported when it is still there. If the name or a manifest cannot be
+    // found, the honest verdict is elsewhere.
+    if (promise.area === 'deletion' && /^we-did$|^i-did$/.test(promise.form || '')) {
+      const left = stillPresent(index, promise);
+      if (left == null) {
+        return { verdict: 'elsewhere', why: 'completedRemovalNotCheckable', evidence: [], numbers: [] };
+      }
+      if (left.length === 0) {
+        return { verdict: 'covered', why: 'removedThingAbsent', evidence: [], numbers: [], caveat: null, searched: index.roots.map(r => r.label) };
+      }
+      return { verdict: 'no-witness', why: 'removedThingStillPresent', evidence: left.slice(0, 4), numbers: [], caveat: caveat(index), searched: index.roots.map(r => r.label) };
+    }
     return { verdict: 'no-witness', why: 'venueButNothingDoesIt', evidence: hits.venue.slice(0, 4), numbers: [], caveat: caveat(index), searched: index.roots.map(r => r.label) };
   }
 
   const numbers = numbersIn(promise);
   if (numbers.length) {
-    const withNumber = numberWitness(index, promise.area, numbers);
+    let withNumber = numberWitness(index, promise.area, numbers);
+    if (!withNumber && promise.area === 'storage' && /\b(delay|cooldown)\b/i.test(promise.sentence || '')) {
+      withNumber = delayWitness(index, numbers);
+    }
     if (!withNumber) {
       // THE PARTIAL CASE, AND THE ONE THE TOOL WAS BUILT FOR. There is a delete
       // in the code and the sentence promises a delete AFTER NINETY DAYS. The

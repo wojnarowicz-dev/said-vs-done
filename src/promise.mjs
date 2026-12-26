@@ -598,6 +598,16 @@ function qualifiersIn(text, lang) {
   return { time, totality };
 }
 
+// PLURAL "answers" AFTER "questions and" IS A NOUN. "We love reproducible
+// code examples in questions and answers" names a kind of writing, not a
+// promise to reply. The verb list still holds `answers`, so the matcher has
+// to look at the words immediately before it.
+function nounAnswers(text, m, lang) {
+  return lang === 'en'
+    && /^answers$/i.test(m[0].trim())
+    && /\bquestions\s+and\s+$/i.test(text.slice(Math.max(0, m.index - 30), m.index));
+}
+
 /**
  * Every promise in one sentence.
  *
@@ -636,6 +646,7 @@ export function recognise(sentence, lang) {
   } else {
     for (const rule of TABLES[L].verbs) scan(rule, (r, m) => {
       const form = subjectForm(text, m.index, m[0], L);
+      if (form && nounAnswers(text, m, L)) return; // "questions and answers" is a noun, not a reply
       if (form) add(r, m, form, 'sure');           // a verb with nobody behind it is not a promise
     });
   }
