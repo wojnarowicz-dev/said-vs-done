@@ -492,11 +492,12 @@ function stillPresent(index, promise) {
   }
   if (!manifests.length) return null;
   const left = [];
+  let unreadable = false;
   for (const m of manifests) {
     let src;
-    try { src = fs.readFileSync(m.file, 'utf8'); } catch { return null; }
+    try { src = fs.readFileSync(m.file, 'utf8'); } catch { unreadable = true; continue; }
     const hit = topLevelKeyHit(src, name);
-    if (hit && hit.unreadable) return null;
+    if (hit && hit.unreadable) { unreadable = true; continue; }
     if (!hit) continue;
     left.push({
       file: m.root.label + '/' + m.rel,
@@ -504,6 +505,11 @@ function stillPresent(index, promise) {
       text: hit.text,
     });
   }
+  // A PRESENT FIELD IS STILL A FINDING even when another manifest cannot be
+  // read. Only an empty result plus an unreadable manifest is elsewhere:
+  // the field might still be sitting in the file we could not check.
+  if (left.length) return left;
+  if (unreadable) return null;
   return left;
 }
 

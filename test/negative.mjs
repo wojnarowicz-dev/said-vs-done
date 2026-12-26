@@ -295,7 +295,18 @@ console.log('\n  review edge cases that must stay closed');
     verdict === 'elsewhere', 'verdict=' + verdict);
 }
 
-const total = MUST_NOT.length + MUST.length + 14;
+{
+  const verdict = withTemp({
+    'README.md': removalDoc,
+    'store.js': removalVenue,
+    'package.json': '{\n  "name": "demo",\n  "version": "1.0.0",\n  "browser": "./browser.js"\n}\n',
+    'pkg/package.json': '{ "name": "nested", }\n',
+  }, (dir) => verdictFor(done(dir).json, 'removed this field'));
+  check('an unreadable sibling manifest does not hide a field that is still present',
+    verdict === 'no-witness', 'verdict=' + verdict);
+}
+
+const total = MUST_NOT.length + MUST.length + 15;
 console.log('\n  ' + (total - failed) + ' passed, ' + failed + ' failed');
 if (failed) {
   console.log('\n  A widening that gains a promise by also gaining one of these is not a gain.');
