@@ -388,6 +388,11 @@ function backtickedName(text) {
   return tick ? tick[1] : null;
 }
 
+function backtickedFieldName(text) {
+  const tick = /`([A-Za-z_$][\w$.-]*)`\s+(?:field|option|property|key)\b/i.exec(String(text || ''));
+  return tick ? tick[1] : null;
+}
+
 function nameFromHeading(line) {
   const tick = backtickedName(line);
   if (tick) return tick;
@@ -429,12 +434,15 @@ function nearestHeading(lines, lineNo) {
 // from the sentence, so the source paragraph is read as well.
 function removedName(promise, index) {
   const sentence = String(promise.sentence || '');
-  const inSentence = backtickedName(sentence);
+  const inSentence = backtickedFieldName(sentence) || backtickedName(sentence);
   if (inSentence) return inSentence;
 
   const lines = sourceLines(promise, index);
   if (!lines) return null;
-  const fromSource = backtickedName(paragraphAround(lines, promise.line));
+  // THE FIRST BACKTICK IN THE PARAGRAPH IS NOT ALWAYS THE FIELD. Markdown
+  // stores the paragraph start as the line, so an earlier code span such as
+  // `docs` would otherwise hide the heading that actually names the field.
+  const fromSource = backtickedFieldName(paragraphAround(lines, promise.line));
   if (fromSource) return fromSource;
   const heading = nearestHeading(lines, promise.line);
   return heading ? nameFromHeading(heading) : null;
@@ -456,8 +464,8 @@ function skipManifest(rel) {
 
 function topLevelKeyHit(src, name) {
   let pkg;
-  try { pkg = JSON.parse(src); } catch { return null; }
-  if (!pkg || typeof pkg !== 'object' || Array.isArray(pkg)) return null;
+  try { pkg = JSON.parse(src); } catch { return { unreadable: true }; }
+  if (!pkg || typeof pkg !== 'object' || Array.isArray(pkg)) return { unreadable: true };
   if (!Object.prototype.hasOwnProperty.call(pkg, name)) return null;
   const re = new RegExp('"' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '"\\s*:');
   const lines = src.split(/\r?\n/);
@@ -467,7 +475,7 @@ function topLevelKeyHit(src, name) {
     const indent = (lines[i].match(/^\s*/) || [''])[0].length;
     if (!best || indent < best.indent) best = { line: i + 1, text: lines[i].trim().slice(0, 160), indent };
   }
-  return best;
+  return best || { line: 1, text: '"' + name + '"', indent: 0 };
 }
 
 function stillPresent(index, promise) {
@@ -486,8 +494,9 @@ function stillPresent(index, promise) {
   const left = [];
   for (const m of manifests) {
     let src;
-    try { src = fs.readFileSync(m.file, 'utf8'); } catch { continue; }
+    try { src = fs.readFileSync(m.file, 'utf8'); } catch { return null; }
     const hit = topLevelKeyHit(src, name);
+    if (hit && hit.unreadable) return null;
     if (!hit) continue;
     left.push({
       file: m.root.label + '/' + m.rel,

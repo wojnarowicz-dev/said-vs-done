@@ -275,7 +275,27 @@ console.log('\n  review edge cases that must stay closed');
     verdict === 'covered', 'verdict=' + verdict);
 }
 
-const total = MUST_NOT.length + MUST.length + 12;
+{
+  const verdict = withTemp({
+    'README.md': '## Dropped the browser field\n\nSee `docs` for the notes. we have removed this field.\n',
+    'store.js': removalVenue,
+    'package.json': '{\n  "name": "demo",\n  "version": "1.0.0",\n  "browser": "./browser.js"\n}\n',
+  }, (dir) => verdictFor(done(dir).json, 'removed this field'));
+  check('an unrelated backtick in the paragraph does not hide a field that is still present',
+    verdict === 'no-witness', 'verdict=' + verdict);
+}
+
+{
+  const verdict = withTemp({
+    'README.md': removalDoc,
+    'store.js': removalVenue,
+    'package.json': '{ "name": "demo", "browser": "./browser.js", }\n',
+  }, (dir) => verdictFor(done(dir).json, 'removed this field'));
+  check('an unreadable package.json is not treated as a completed removal',
+    verdict === 'elsewhere', 'verdict=' + verdict);
+}
+
+const total = MUST_NOT.length + MUST.length + 14;
 console.log('\n  ' + (total - failed) + ' passed, ' + failed + ' failed');
 if (failed) {
   console.log('\n  A widening that gains a promise by also gaining one of these is not a gain.');
