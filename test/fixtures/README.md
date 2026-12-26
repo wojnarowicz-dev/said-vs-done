@@ -31,8 +31,8 @@ dictionary reports as a promise.
 |---|---|---|
 | privacy.html | "Systemy i programy to nie problemy" | plural nouns ending in -my, not first person plural |
 | privacy.html | "To nie jest obietnica, ze dane sa bezpieczne" | metatext: talks about a promise, makes none |
-| CSS comment | "reszta strony zostaje na miejscu" | not client-facing |
-| script comment | "Nie wysylamy niczego" | not client-facing |
-| HTML comment | "usuwamy wszystko" | not client-facing |
+| CSS comment | "the rest of the page stays put" | not client-facing |
+| script comment | "We send nothing" | not client-facing |
+| HTML comment | "we delete everything" | not client-facing |
 | i18n en | "I have to send a recording to a server" | modal: obligation, not commitment |
 | i18n es | "No se ha enviado ninguna incidencia" | impersonal passive, not first person |
