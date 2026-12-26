@@ -40,7 +40,7 @@ export function checkCoverage(textRoot, codeRoots, cfg, { tier = 'sure' } = {}) 
   const stage1 = findPromises(textRoot, cfg);
   const sure = tier === 'all' ? stage1.promises : stage1.promises.filter(p => p.tier === tier);
   const explicit = codeRoots.length > 0;
-  const index = indexCode(explicit ? codeRoots : [textRoot], { explicit });
+  const index = indexCode(explicit ? codeRoots : [textRoot], { explicit, textRoot });
   return {
     stage1, sure, index, explicit,
     judged: sure.map(p => ({ promise: p, verdict: judge(p, index) })),

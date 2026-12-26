@@ -205,7 +205,77 @@ const removalVenue = 'export function peek() {\n  return localStorage.getItem("c
     verdict === 'no-witness', 'verdict=' + verdict);
 }
 
-const total = MUST_NOT.length + MUST.length + 6;
+console.log('\n  review edge cases that must stay closed');
+
+{
+  const verdict = withTemp({
+    'README.md': 'We have removed the `browser` field from the package.\n',
+    'store.js': removalVenue,
+    'package.json': '{\n  "name": "demo",\n  "version": "1.0.0"\n}\n',
+  }, (dir) => verdictFor(done(dir).json, 'removed the browser field'));
+  check('a Markdown sentence can name the removed field in backticks',
+    verdict === 'covered', 'verdict=' + verdict);
+}
+
+{
+  const verdict = withTemp({
+    'README.md': '## Removed the field\n\nwe have removed this field.\n',
+    'store.js': removalVenue,
+    'package.json': '{\n  "name": "demo",\n  "version": "1.0.0",\n  "browser": "./browser.js"\n}\n',
+  }, (dir) => verdictFor(done(dir).json, 'removed this field'));
+  check('an article in a heading is not treated as the field name',
+    verdict === 'elsewhere', 'verdict=' + verdict);
+}
+
+{
+  const verdict = withTemp({
+    'README.md': delayReadme,
+    'store.js': delayStore,
+    '.github/dependabot.yml': 'version: 2\nupdates:\n  - package-ecosystem: npm\n    directory: "/"\n    schedule:\n      interval: weekly\n    cooldown:\n      default-days: 3\n    open-pull-requests-limit: 7\n',
+  }, (dir) => verdictFor(done(dir).json, 'Dependabot delay'));
+  check('a nearby YAML number is not treated as the delay setting',
+    verdict === 'no-witness', 'verdict=' + verdict);
+}
+
+{
+  const verdict = withTemp({
+    'site/README.md': removalDoc,
+    'app/store.js': removalVenue,
+    'app/package.json': '{\n  "name": "demo",\n  "version": "1.0.0"\n}\n',
+  }, (dir) => {
+    const out = path.join(dir, 'out.json');
+    spawnSync(process.execPath,
+      [CLI, 'done', path.join(dir, 'site'), '--code', path.join(dir, 'app'), '--lang', 'en', '--json', out, '--top', '0'],
+      { cwd: ROOT, encoding: 'utf8', maxBuffer: 1e9 });
+    let json = null;
+    try { json = JSON.parse(fs.readFileSync(out, 'utf8')); } catch { json = null; }
+    return verdictFor(json, 'removed this field');
+  });
+  check('a heading is read from the text root when code lives elsewhere',
+    verdict === 'covered', 'verdict=' + verdict);
+}
+
+{
+  const verdict = withTemp({
+    'README.md': '## Notes about `cache`\n\nWe have deleted the old tickets.\n',
+    'store.js': removalVenue,
+    'package.json': '{\n  "name": "demo",\n  "version": "1.0.0"\n}\n',
+  }, (dir) => verdictFor(done(dir).json, 'deleted the old tickets'));
+  check('an unrelated past deletion is not covered by a missing package key',
+    verdict === 'no-witness', 'verdict=' + verdict);
+}
+
+{
+  const verdict = withTemp({
+    'README.md': removalDoc,
+    'store.js': removalVenue,
+    'package.json': '{\n  "name": "demo",\n  "version": "1.0.0",\n  "exports": { "browser": "./browser.js" }\n}\n',
+  }, (dir) => verdictFor(done(dir).json, 'removed this field'));
+  check('a nested package key does not keep a removed top-level field present',
+    verdict === 'covered', 'verdict=' + verdict);
+}
+
+const total = MUST_NOT.length + MUST.length + 12;
 console.log('\n  ' + (total - failed) + ' passed, ' + failed + ' failed');
 if (failed) {
   console.log('\n  A widening that gains a promise by also gaining one of these is not a gain.');

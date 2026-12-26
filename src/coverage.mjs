@@ -196,7 +196,7 @@ const HITS_PER_FILE = 20;
  *                  what a missing witness is allowed to mean, so it travels with
  *                  the index rather than being re-derived by whoever reports.
  */
-export function indexCode(roots, { explicit = false } = {}) {
+export function indexCode(roots, { explicit = false, textRoot = null } = {}) {
   const list = (Array.isArray(roots) ? roots : [roots]).filter(Boolean);
   const skipped = [];
   const perRoot = [];
@@ -278,6 +278,7 @@ export function indexCode(roots, { explicit = false } = {}) {
   return {
     roots: perRoot,
     explicit,
+    textRoot: textRoot ? path.resolve(textRoot) : (perRoot[0] ? perRoot[0].root : null),
     files: perRoot.reduce((n, r) => n + r.files, 0),
     skipped,
     hits,
@@ -350,49 +351,123 @@ function walkRoot(root, visit) {
   walk(root);
 }
 
+function existingFile(candidate) {
+  try {
+    return fs.existsSync(candidate) && fs.statSync(candidate).isFile() ? candidate : null;
+  } catch {
+    return null;
+  }
+}
+
 function promiseSourcePath(promise, index) {
   const rel = String(promise.file || '').replace(/\\/g, '/');
   if (!rel) return null;
+  // THE SENTENCE LIVES IN THE TEXT ROOT. `promise.file` is relative to that
+  // root, which is not always one of the code roots passed with `--code`.
+  if (index.textRoot) {
+    const fromText = existingFile(path.join(index.textRoot, rel));
+    if (fromText) return fromText;
+  }
   for (const r of index.roots || []) {
     const candidates = [path.join(r.root, rel)];
     const prefix = r.label + '/';
     if (rel.startsWith(prefix)) candidates.push(path.join(r.root, rel.slice(prefix.length)));
     for (const candidate of candidates) {
-      try {
-        if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) return candidate;
-      } catch { /* unreadable path is the same as a missing one */ }
+      const found = existingFile(candidate);
+      if (found) return found;
     }
   }
   return null;
 }
 
+const NAME_STOP = /^(the|a|an|this|that|these|those|our|its|their|his|her|my|your)$/i;
+const FIELD_WORD = /\b(field|option|property|key)\b/i;
+
+function backtickedName(text) {
+  const tick = /`([A-Za-z_$][\w$.-]*)`/.exec(String(text || ''));
+  return tick ? tick[1] : null;
+}
+
 function nameFromHeading(line) {
-  const tick = /`([A-Za-z_$][\w$.-]*)`/.exec(line);
-  if (tick) return tick[1];
-  const named = /\b([A-Za-z_$][\w$.-]*)\s+(?:field|option|property|key)\b/i.exec(line);
-  return named ? named[1] : null;
+  const tick = backtickedName(line);
+  if (tick) return tick;
+  const re = /\b([A-Za-z_$][\w$.-]*)\s+(?:field|option|property|key)\b/ig;
+  let m;
+  while ((m = re.exec(line)) !== null) {
+    if (!NAME_STOP.test(m[1])) return m[1];
+  }
+  return null;
+}
+
+function sourceLines(promise, index) {
+  const file = promiseSourcePath(promise, index);
+  if (!file) return null;
+  try { return fs.readFileSync(file, 'utf8').split(/\r?\n/); } catch { return null; }
+}
+
+function paragraphAround(lines, lineNo) {
+  const start = Math.min(lines.length, Math.max(0, (lineNo || 1) - 1));
+  let from = start;
+  while (from > 0 && lines[from - 1].trim() !== '') from--;
+  let to = start;
+  while (to + 1 < lines.length && lines[to + 1].trim() !== '') to++;
+  return lines.slice(from, to + 1).join('\n');
+}
+
+function nearestHeading(lines, lineNo) {
+  const start = Math.min(lines.length, Math.max(0, (lineNo || 1) - 1));
+  for (let i = start; i >= 0; i--) {
+    if (/^\s{0,3}#{1,6}\s/.test(lines[i])) return lines[i];
+  }
+  return null;
 }
 
 // A PAST-TENSE REMOVAL NAMES THE THING THAT IS GONE, sometimes only in the
 // heading above the sentence. "we have removed this field" under
 // "## Dropped the browser field" is about `browser`, and that name is what
-// package.json can still be asked about.
+// package.json can still be asked about. Markdown collection strips backticks
+// from the sentence, so the source paragraph is read as well.
 function removedName(promise, index) {
   const sentence = String(promise.sentence || '');
-  const inSentence = /`([A-Za-z_$][\w$.-]*)`/.exec(sentence);
-  if (inSentence) return inSentence[1];
+  const inSentence = backtickedName(sentence);
+  if (inSentence) return inSentence;
 
-  const file = promiseSourcePath(promise, index);
-  if (!file) return null;
-  let src;
-  try { src = fs.readFileSync(file, 'utf8'); } catch { return null; }
+  const lines = sourceLines(promise, index);
+  if (!lines) return null;
+  const fromSource = backtickedName(paragraphAround(lines, promise.line));
+  if (fromSource) return fromSource;
+  const heading = nearestHeading(lines, promise.line);
+  return heading ? nameFromHeading(heading) : null;
+}
+
+function aboutPackageField(promise, index) {
+  const sentence = String(promise.sentence || '');
+  if (FIELD_WORD.test(sentence)) return true;
+  const lines = sourceLines(promise, index);
+  if (!lines) return false;
+  if (FIELD_WORD.test(paragraphAround(lines, promise.line))) return true;
+  const heading = nearestHeading(lines, promise.line);
+  return !!(heading && FIELD_WORD.test(heading));
+}
+
+function skipManifest(rel) {
+  return /(^|\/)(examples|fixtures|tests?)(\/|$)/i.test(rel);
+}
+
+function topLevelKeyHit(src, name) {
+  let pkg;
+  try { pkg = JSON.parse(src); } catch { return null; }
+  if (!pkg || typeof pkg !== 'object' || Array.isArray(pkg)) return null;
+  if (!Object.prototype.hasOwnProperty.call(pkg, name)) return null;
+  const re = new RegExp('"' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '"\\s*:');
   const lines = src.split(/\r?\n/);
-  const start = Math.min(lines.length, Math.max(0, (promise.line || 1) - 1));
-  for (let i = start; i >= 0; i--) {
-    if (!/^\s{0,3}#{1,6}\s/.test(lines[i])) continue;
-    return nameFromHeading(lines[i]);
+  let best = null;
+  for (let i = 0; i < lines.length; i++) {
+    if (!re.test(lines[i])) continue;
+    const indent = (lines[i].match(/^\s*/) || [''])[0].length;
+    if (!best || indent < best.indent) best = { line: i + 1, text: lines[i].trim().slice(0, 160), indent };
   }
-  return null;
+  return best;
 }
 
 function stillPresent(index, promise) {
@@ -401,21 +476,24 @@ function stillPresent(index, promise) {
   const manifests = [];
   for (const r of index.roots || []) {
     walkRoot(r.root, (p, base) => {
-      if (base === 'package.json') manifests.push({ root: r, file: p });
+      if (base !== 'package.json') return;
+      const rel = path.relative(r.root, p).replace(/\\/g, '/');
+      if (skipManifest(rel)) return;
+      manifests.push({ root: r, file: p, rel });
     });
   }
   if (!manifests.length) return null;
-  const re = new RegExp('"' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '"\\s*:');
   const left = [];
   for (const m of manifests) {
     let src;
     try { src = fs.readFileSync(m.file, 'utf8'); } catch { continue; }
-    const lines = src.split(/\r?\n/);
-    const rel = m.root.label + '/' + path.relative(m.root.root, m.file).replace(/\\/g, '/');
-    for (let i = 0; i < lines.length; i++) {
-      if (!re.test(lines[i])) continue;
-      left.push({ file: rel, line: i + 1, text: lines[i].trim().slice(0, 160) });
-    }
+    const hit = topLevelKeyHit(src, name);
+    if (!hit) continue;
+    left.push({
+      file: m.root.label + '/' + m.rel,
+      line: hit.line,
+      text: hit.text,
+    });
   }
   return left;
 }
@@ -423,10 +501,11 @@ function stillPresent(index, promise) {
 // YAML IS NOT IN THE CODE INDEX, and a Dependabot cooldown lives there.
 // "We keep the 7 day Dependabot delay" is a storage promise whose number is
 // the delay; `default-days: 7` is the witness, even though no .js file holds it.
+// THE NUMBER HAS TO BE THE SETTING'S VALUE. A nearby `7` on an unrelated key
+// does not keep a seven-day delay.
 function delayWitness(index, numbers) {
   if (!numbers.length) return null;
-  const delayRe = /\b(cooldown|default-days|delay)\b/i;
-  const numRe = new RegExp('\\b(' + numbers.join('|') + ')\\b');
+  const valueRe = /\b(?:cooldown|default-days|delay)\b\s*[:=]\s*['"]?(\d+)/i;
   for (const r of index.roots || []) {
     const files = [];
     walkRoot(r.root, (p, base) => {
@@ -439,8 +518,8 @@ function delayWitness(index, numbers) {
       const rel = r.label + '/' + path.relative(r.root, f).replace(/\\/g, '/');
       for (let i = 0; i < lines.length; i++) {
         if (/^\s*(#|\/\/)/.test(lines[i])) continue;
-        const window = lines.slice(Math.max(0, i - 2), i + 1).join('\n');
-        if (!delayRe.test(window) || !numRe.test(lines[i])) continue;
+        const m = valueRe.exec(lines[i]);
+        if (!m || !numbers.includes(m[1])) continue;
         return { file: rel, line: i + 1, text: lines[i].trim().slice(0, 160) };
       }
     }
@@ -480,7 +559,7 @@ export function judge(promise, index) {
     // this field" is kept when the named field is gone from package.json, and
     // reported when it is still there. If the name or a manifest cannot be
     // found, the honest verdict is elsewhere.
-    if (promise.area === 'deletion' && /^we-did$|^i-did$/.test(promise.form || '')) {
+    if (promise.area === 'deletion' && /^we-did$|^i-did$/.test(promise.form || '') && aboutPackageField(promise, index)) {
       const left = stillPresent(index, promise);
       if (left == null) {
         return { verdict: 'elsewhere', why: 'completedRemovalNotCheckable', evidence: [], numbers: [] };
