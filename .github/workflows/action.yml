@@ -1,0 +1,80 @@
+# said-vs-done — run the composite action against a sample with one unbacked promise.
+name: action
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  action:
+    name: uses ./ (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 20
+
+      - name: create sample with one unbacked promise
+        shell: bash
+        run: |
+          mkdir -p action-sample/site action-sample/app
+          printf '%s\n' '<p>We encrypt your files.</p>' > action-sample/site/privacy.html
+          printf '%s\n' "import crypto from 'crypto'; export const id = () => crypto.randomUUID();" > action-sample/app/vault.js
+
+      - name: run action without failing on findings
+        id: audit
+        uses: ./
+        with:
+          path: action-sample/site
+          code: action-sample/app
+          fail-on-findings: 'false'
+
+      - name: verify findings count and sarif file
+        shell: bash
+        env:
+          FINDINGS_COUNT: ${{ steps.audit.outputs.findings-count }}
+          SARIF_FILE: ${{ steps.audit.outputs.sarif-file }}
+        run: |
+          if [ "$FINDINGS_COUNT" != "1" ]; then
+            echo "expected findings-count 1, got '$FINDINGS_COUNT'"
+            exit 1
+          fi
+          if [ -z "$SARIF_FILE" ]; then
+            echo "sarif-file is empty"
+            exit 1
+          fi
+          if [ "$SARIF_FILE" != "said-vs-done.sarif" ]; then
+            echo "expected sarif-file said-vs-done.sarif, got '$SARIF_FILE'"
+            exit 1
+          fi
+
+      - name: run action with default fail-on-findings
+        id: gate
+        continue-on-error: true
+        uses: ./
+        with:
+          path: action-sample/site
+          code: action-sample/app
+
+      - name: verify default fail-on-findings fails the step
+        shell: bash
+        env:
+          GATE_OUTCOME: ${{ steps.gate.outcome }}
+        run: |
+          if [ "$GATE_OUTCOME" != "failure" ]; then
+            echo "expected steps.gate.outcome failure, got '$GATE_OUTCOME'"
+            exit 1
+          fi

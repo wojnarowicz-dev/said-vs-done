@@ -75,7 +75,9 @@ runs:
             const d = JSON.parse(require('fs').readFileSync(process.argv[1], 'utf8'));
             const rs = (d.runs && d.runs[0] && d.runs[0].results) ? d.runs[0].results : [];
             const command = process.argv[2];
-            // `done` actionable means no-witness. `say` reports extracted
+            // No backticks here: this program sits inside a double-quoted shell
+            // string, where they run as a command.
+            // For done, actionable means no-witness. For say, the report lists extracted
             // promises, whose SARIF rule ids are areas rather than verdicts.
             const n = command === 'say'
               ? rs.filter(r => r.ruleId !== 'said-vs-done/covered').length
