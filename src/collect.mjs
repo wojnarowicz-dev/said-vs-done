@@ -16,8 +16,8 @@
 //
 // WHAT IS NOT CLIENT-FACING, and every one of these was read as prose once:
 //
-//   * a CSS comment. "reszta strony zostaje na miejscu" — the page stays put —
-//     matched the transmission pattern for "stays on your machine".
+//   * a CSS comment. "the rest of the page stays put" matched the
+//     transmission pattern for "stays on your machine".
 //   * the body of <script> and <style>. Selectors and keyframes are not copy.
 //   * an HTML comment. This project documents its markup heavily; the comments
 //     discuss the very sentences below them.
