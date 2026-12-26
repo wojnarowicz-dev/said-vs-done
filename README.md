@@ -1,8 +1,20 @@
+<div align="center">
+
 # said-vs-done
+
+**Checks whether anything in your code keeps the promises your project makes.**
 
 [![CI](https://github.com/wojnarowicz-dev/said-vs-done/actions/workflows/ci.yml/badge.svg)](https://github.com/wojnarowicz-dev/said-vs-done/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/said-vs-done.svg)](https://www.npmjs.com/package/said-vs-done)
 [![MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+<sub>Claude Code plugin · MCP server · GitHub Action · Node 18+ · Linux and Windows</sub>
+
+[Quick start](#quick-start) · [Reference](docs/reference.md) · [Testing](docs/testing.md) · [Changelog](CHANGELOG.md)
+
+![said-vs-done terminal demo](https://raw.githubusercontent.com/wojnarowicz-dev/said-vs-done/main/docs/demo.svg)
+
+</div>
 
 Reads the promises a project makes to its customers and checks whether anything in the code keeps them.
 
@@ -31,7 +43,7 @@ Clone this repository, then run the example:
 npx said-vs-done done examples/hook --code examples/hook
 ```
 
-![said-vs-done terminal demo](https://raw.githubusercontent.com/wojnarowicz-dev/said-vs-done/main/docs/demo.svg)
+This page describes 0.3.0. npm still serves 0.2.3; until 0.3.0 is published, install the current code in your project with `npm install -D github:wojnarowicz-dev/said-vs-done` and the command above will use it.
 
 ```
 # said-vs-done / done: is there anything in the code that keeps them
@@ -102,7 +114,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: wojnarowicz-dev/said-vs-done@v0.3.0
+      - uses: wojnarowicz-dev/said-vs-done@main
         with:
           command: done
           path: docs
