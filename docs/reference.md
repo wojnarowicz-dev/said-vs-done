@@ -114,7 +114,7 @@ migrations with the live database.
 Not hypotheticals. Each is a real defect from a real project, and each is why
 one part of this tool exists.
 
-1. **A mail said "we removed all your dreams, analyses and generated images."**
+1. **A mail said "we removed all your notes, reports and generated images."**
    The deletion aimed at an empty bucket — the images were at a third-party
    provider. The sentence was true about one of three things it named.
    → this is why a promise's **numbers and quantifiers are kept** (`all`,
