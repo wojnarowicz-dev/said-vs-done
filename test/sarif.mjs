@@ -167,6 +167,51 @@ console.log('said-vs-done — SARIF 2.1.0 tests');
   assert.match(action, /ruleId === ['"]said-vs-done\/no-witness['"]/, 'findings-count must count no-witness, the actionable verdict');
   assert.match(action, /INPUT_COMMAND" != "say"/, 'say must not fail the step merely because promises were extracted');
   console.log('  PASS  action.yml counts no-witness findings and does not treat say exit 1 as unbacked promises');
+
+  if (process.platform !== 'win32') {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'svd-action-'));
+    try {
+      fs.mkdirSync(path.join(tmp, 'site'));
+      fs.mkdirSync(path.join(tmp, 'app'));
+      fs.writeFileSync(path.join(tmp, 'site', 'privacy.html'), '<p>We encrypt your files.</p>\n');
+      fs.writeFileSync(path.join(tmp, 'app', 'vault.js'), "import crypto from 'crypto'; export const id = () => crypto.randomUUID();\n");
+
+      const runAt = action.indexOf('\n      run: |\n');
+      assert.ok(runAt >= 0, 'action.yml must contain a run: | script');
+      const script = action.slice(runAt + '\n      run: |\n'.length)
+        .split('\n')
+        .map((line) => (line.startsWith('        ') ? line.slice(8) : line))
+        .join('\n')
+        .replaceAll('${{ github.action_path }}', ROOT);
+
+      const outputFile = path.join(tmp, 'github-output');
+      fs.writeFileSync(outputFile, '');
+      const step = spawnSync('bash', ['-c', script], {
+        cwd: tmp,
+        encoding: 'utf8',
+        timeout: 30000,
+        env: {
+          ...process.env,
+          INPUT_COMMAND: 'done',
+          INPUT_PATH: path.join(tmp, 'site'),
+          INPUT_CODE: path.join(tmp, 'app'),
+          INPUT_FORMAT: 'sarif',
+          INPUT_SARIF_FILE: 'said-vs-done.sarif',
+          INPUT_FAIL_ON_FINDINGS: 'true',
+          GITHUB_OUTPUT: outputFile,
+          RUNNER_TEMP: tmp,
+        },
+      });
+      assert.doesNotMatch(step.stderr || '', /command not found|syntax error/,
+        'action.yml comments must not run as shell commands: ' + (step.stderr || ''));
+      const outputs = fs.readFileSync(outputFile, 'utf8');
+      assert.match(outputs, /findings_count=1/);
+      assert.equal(step.status, 1, 'unbacked promise must fail the step when fail-on-findings is true');
+      console.log('  PASS  action.yml run script does not execute its own comments');
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  }
 }
 
 // 7. Exit 2 must not invent an empty report or reuse a leftover --json snapshot
