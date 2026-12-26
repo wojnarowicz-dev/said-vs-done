@@ -587,7 +587,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: wojnarowicz-dev/said-vs-done@v0.3.0
+      - uses: wojnarowicz-dev/said-vs-done@main
         with:
           command: done
           path: docs
