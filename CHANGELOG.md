@@ -2,6 +2,72 @@
 
 All notable changes to this project are documented in this file.
 
+## Unreleased
+
+Changes on `main` after 0.3.0. No new version has been released yet.
+
+* **Three false alarms no longer fire** (#10).
+  * Plural "answers" after "questions and" is read as a noun, not as a
+    promise to reply. "We answer questions" is still a promise to reply.
+  * A storage promise about a Dependabot delay or cooldown is covered when
+    the same number is the value of the `cooldown` setting in
+    `.github/dependabot.yml`, including an inline cooldown mapping. A
+    different delay, a nearby YAML number, or a `delay` in an unrelated
+    workflow file does not cover it.
+  * A past-tense removal such as "we have removed this field" is covered
+    when the named top-level `package.json` field is gone, and reported when
+    it is still there.
+* Review edge cases in those checks, each with its own test:
+  * The removed field can be named in backticks in the Markdown source, or
+    in the heading above the sentence, in backticks or Markdown emphasis.
+    An article in a heading is not taken as the field name, and a lone code
+    span in the nearest heading counts only when that heading is about a
+    field or a removal.
+  * An unrelated backtick earlier in the paragraph no longer hides the
+    heading that names the field.
+  * Headings are read from the text root when the code lives elsewhere.
+  * An unrelated past deletion is not covered by a missing package key, and
+    a nested package key does not keep a removed top-level field present.
+  * A removed CLI option or `--verbose` flag is not checked as a
+    `package.json` key. A removal whose field name cannot be found stays a
+    `no-witness` finding.
+  * An unreadable `package.json` is reported as `elsewhere`, not as a
+    completed removal. A readable manifest that still holds the field is
+    still reported when a sibling `package.json` cannot be parsed.
+* **The GitHub Action step no longer executes its own comments** (#7).
+  Backticks inside the double-quoted `node -e` program in `action.yml` made
+  bash run `done` and `say` as commands. The backticks are gone, a test runs
+  the step script under bash, and a new `action` workflow runs the composite
+  action in CI on Ubuntu and Windows.
+
+* An npm release workflow (#4). A published GitHub Release runs `npm test`
+  and publishes with Trusted Publishing (OIDC) and provenance, with no stored
+  npm token. Prereleases are skipped, and the release tag, read from the
+  release payload, must match the version in `package.json`.
+* A Claude Code plugin (#4): `.claude-plugin/plugin.json`,
+  `.claude-plugin/marketplace.json`, and the agent skill
+  `skills/said-vs-done/SKILL.md`.
+* Contributor rules and issue forms (#8): `CONTRIBUTING.md`, a bug form, a
+  "False alarm or missed case" form, and a pull request template.
+
+* `README.md` opens with a centered header, a one-sentence pitch, the
+  terminal demo, and working install steps (#6). It notes that the page
+  describes 0.3.0 while npm still serves 0.2.3, and shows
+  `npm install -D github:wojnarowicz-dev/said-vs-done` until 0.3.0 is
+  published.
+* The GitHub Action examples in `README.md` and `docs/reference.md` use
+  `wojnarowicz-dev/said-vs-done@main` instead of `@v0.3.0` (#6).
+* The SARIF upload step in `README.md` and `docs/reference.md` uses
+  `github/codeql-action/upload-sarif@v4` instead of `@v3`, with
+  `category: said-vs-done`.
+* The reference example in `docs/reference.md` describes a notes app (#5).
+* Remaining Polish comments in `src/collect.mjs`, `src/config.mjs` and the
+  test fixtures are in English (#9).
+* The known-answer layer and the isolation check no longer name private
+  corpus checkouts (#4). The default sibling checkouts are `svd-web` and
+  `svd-app`, and the isolation check looks for generic email, secret and
+  private-path patterns across the repository.
+
 ## 0.3.0 — 2026-12-20
 
 Documentation and packaging. The tool and the exit codes are unchanged.
