@@ -266,6 +266,9 @@ if (format === 'sarif' || format === 'json' || format === 'github' || sarifFile)
     // report must not then announce a temporary snapshot the caller never asked
     // for, especially after that directory has already been deleted.
     out = out.split(/\r?\n/).filter((line) => !line.includes(snapPath)).join('\n');
+    // `--quiet` still writes the SARIF file. The text report on this path is
+    // replayed with stdout.write, so muting console.log is not enough.
+    if (quiet) out = '';
   }
   const exitCode = userJsonFailed ? 2 : (child.status ?? 0);
   process.stdout.write(out, () => process.exit(exitCode));

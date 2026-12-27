@@ -66,6 +66,8 @@ runs:
         OUT_FILE="$(mktemp "${RUNNER_TEMP:-/tmp}/said-vs-done-output.XXXXXX")"
         trap 'rm -f "$OUT_FILE"' EXIT
 
+        INPUT_FORMAT="$(printf '%s' "$INPUT_FORMAT" | tr '[:upper:]' '[:lower:]')"
+
         ARGS=("$INPUT_COMMAND" "$INPUT_PATH")
         if [ "$INPUT_COMMAND" = "done" ]; then
           ARGS+=("--code" "$INPUT_CODE")
@@ -92,7 +94,7 @@ runs:
           node "$GITHUB_ACTION_PATH/src/github.mjs" markdown "$INPUT_SARIF_FILE" >> "$GITHUB_STEP_SUMMARY"
         fi
 
-        if [ "$INPUT_ANNOTATIONS" = "true" ] && [ "$INPUT_FORMAT" != "github" ] && [ -f "$INPUT_SARIF_FILE" ]; then
+        if [ "$INPUT_ANNOTATIONS" = "true" ] && [ "$INPUT_FORMAT" != "github" ] && [ "$INPUT_FORMAT" != "json" ] && [ -f "$INPUT_SARIF_FILE" ]; then
           node "$GITHUB_ACTION_PATH/src/github.mjs" annotations "$INPUT_SARIF_FILE"
         fi
 
@@ -127,7 +129,7 @@ runs:
         exit 0
 
     - name: Upload SARIF
-      if: ${{ inputs.upload-sarif == 'true' }}
+      if: ${{ always() && inputs.upload-sarif == 'true' }}
       uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
       with:
         sarif_file: ${{ inputs.sarif-file }}

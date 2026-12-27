@@ -10,6 +10,9 @@ Changes on `main` after 0.3.0. No new version has been released yet.
   The Action no longer prints raw SARIF JSON to the CI log. `--format github`
   emits workflow commands, `--quiet` / `-q` suppresses the text report, and
   SARIF rules now carry `helpUri`, `help`, and security metadata.
+  `--quiet` also covers `--sarif` text runs. The Action lowercases `format`,
+  keeps JSON stdout free of workflow commands, and uploads SARIF even when
+  the scan step fails on findings.
 * Supply-chain files: `SECURITY.md`, weekly Dependabot updates, and least-privilege
   workflow permissions with `persist-credentials: false` on checkout.
 

@@ -178,6 +178,16 @@ function runCli(args, opts = {}) {
   const unread = runCli(['done', emptyDir, '--code', APP, '--lang', 'en', '--quiet']);
   check('--quiet preserves exit 2 when nothing was read', unread.status === 2, 'exit ' + unread.status);
   fs.rmSync(emptyDir, { recursive: true, force: true });
+
+  const sarifOut = path.join(os.tmpdir(), 'svd-quiet-sarif-' + process.pid + '.sarif');
+  try { fs.unlinkSync(sarifOut); } catch { /* first run */ }
+  const quietSarifFile = runCli(['done', HOOK, '--code', HOOK, '--lang', 'en', '--sarif', sarifOut, '--quiet']);
+  check('--quiet with --sarif keeps the text report off stdout', quietSarifFile.stdout.trim() === '',
+    JSON.stringify(quietSarifFile.stdout.slice(0, 80)));
+  check('--quiet with --sarif still writes the SARIF file', fs.existsSync(sarifOut)
+    && JSON.parse(fs.readFileSync(sarifOut, 'utf8')).version === '2.1.0');
+  check('--quiet with --sarif preserves exit 1', quietSarifFile.status === 1, 'exit ' + quietSarifFile.status);
+  try { fs.unlinkSync(sarifOut); } catch { /* already gone */ }
 }
 
 // ---------------------------------------------------------------- action.yml contract
@@ -200,6 +210,12 @@ function runCli(args, opts = {}) {
   check('action.yml pins upload-sarif to the required SHA',
     /github\/codeql-action\/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea/.test(action));
   check('action.yml documents upload-sarif v4.39.4', /v4\.39\.4/.test(action));
+  check('action.yml uploads SARIF even when the scan step fails',
+    /if:\s*\$\{\{\s*always\(\)\s*&&\s*inputs\.upload-sarif\s*==\s*'true'\s*\}\}/.test(action));
+  check('action.yml lowercases the format input before comparing it',
+    /tr '\[:upper:\]' '\[:lower:\]'/.test(action) || /INPUT_FORMAT,,/.test(action));
+  check('action.yml does not append annotations onto JSON stdout',
+    /FORMAT" != "json"/.test(action) || /INPUT_FORMAT" != "json"/.test(action));
 
   const runBlocks = [...action.matchAll(/run:\s*\|([\s\S]*?)(?=\n    - |\n*$)/g)].map((m) => m[1]);
   const interpolated = runBlocks.filter((block) => /\$\{\{/.test(block));
@@ -262,6 +278,58 @@ function runCli(args, opts = {}) {
       const summary = fs.readFileSync(summaryFile, 'utf8');
       check('action writes a Markdown summary table', /\|\s*Rule\s*\|/.test(summary) && /\|\s*Severity\s*\|/.test(summary), summary.slice(0, 160));
       check('action summary names the no-witness rule', summary.includes('said-vs-done/no-witness'));
+
+      const upper = spawnSync('bash', ['-c', script], {
+        cwd: tmp,
+        encoding: 'utf8',
+        timeout: 30000,
+        env: {
+          ...process.env,
+          INPUT_COMMAND: 'done',
+          INPUT_PATH: path.join(tmp, 'site'),
+          INPUT_CODE: path.join(tmp, 'app'),
+          INPUT_FORMAT: 'SARIF',
+          INPUT_SARIF_FILE: 'said-vs-done.sarif',
+          INPUT_FAIL_ON_FINDINGS: 'false',
+          INPUT_ANNOTATIONS: 'true',
+          INPUT_UPLOAD_SARIF: 'false',
+          GITHUB_OUTPUT: outputFile,
+          GITHUB_STEP_SUMMARY: summaryFile,
+          GITHUB_ACTION_PATH: ROOT,
+          RUNNER_TEMP: tmp,
+        },
+      });
+      check('action format SARIF does not dump raw SARIF JSON', !(upper.stdout || '').trim().startsWith('{'),
+        (upper.stdout || '').slice(0, 80));
+      check('action format SARIF prints a human summary', /finding/i.test(upper.stdout || ''),
+        (upper.stdout || '').slice(0, 120));
+
+      const jsonStep = spawnSync('bash', ['-c', script], {
+        cwd: tmp,
+        encoding: 'utf8',
+        timeout: 30000,
+        env: {
+          ...process.env,
+          INPUT_COMMAND: 'done',
+          INPUT_PATH: path.join(tmp, 'site'),
+          INPUT_CODE: path.join(tmp, 'app'),
+          INPUT_FORMAT: 'json',
+          INPUT_SARIF_FILE: 'said-vs-done.sarif',
+          INPUT_FAIL_ON_FINDINGS: 'false',
+          INPUT_ANNOTATIONS: 'true',
+          INPUT_UPLOAD_SARIF: 'false',
+          GITHUB_OUTPUT: outputFile,
+          GITHUB_STEP_SUMMARY: summaryFile,
+          GITHUB_ACTION_PATH: ROOT,
+          RUNNER_TEMP: tmp,
+        },
+      });
+      let jsonOk = false;
+      try {
+        JSON.parse(jsonStep.stdout);
+        jsonOk = true;
+      } catch { jsonOk = false; }
+      check('action format json keeps stdout valid JSON', jsonOk, (jsonStep.stdout || '').slice(-80));
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
