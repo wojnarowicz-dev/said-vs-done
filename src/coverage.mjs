@@ -196,7 +196,7 @@ const HITS_PER_FILE = 20;
  *                  what a missing witness is allowed to mean, so it travels with
  *                  the index rather than being re-derived by whoever reports.
  */
-export function indexCode(roots, { explicit = false } = {}) {
+export function indexCode(roots, { explicit = false, textRoot = null } = {}) {
   const list = (Array.isArray(roots) ? roots : [roots]).filter(Boolean);
   const skipped = [];
   const perRoot = [];
@@ -278,6 +278,7 @@ export function indexCode(roots, { explicit = false } = {}) {
   return {
     roots: perRoot,
     explicit,
+    textRoot: textRoot ? path.resolve(textRoot) : (perRoot[0] ? perRoot[0].root : null),
     files: perRoot.reduce((n, r) => n + r.files, 0),
     skipped,
     hits,
@@ -336,6 +337,239 @@ function caveat(index) {
   return index.explicit ? null : 'scopeUnset';
 }
 
+function walkRoot(root, visit) {
+  const walk = (dir) => {
+    let entries;
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
+      const p = path.join(dir, e.name);
+      if (SKIP.test(p + path.sep)) continue;
+      if (e.isDirectory()) { walk(p); continue; }
+      visit(p, e.name);
+    }
+  };
+  walk(root);
+}
+
+function existingFile(candidate) {
+  try {
+    return fs.existsSync(candidate) && fs.statSync(candidate).isFile() ? candidate : null;
+  } catch {
+    return null;
+  }
+}
+
+function promiseSourcePath(promise, index) {
+  const rel = String(promise.file || '').replace(/\\/g, '/');
+  if (!rel) return null;
+  // THE SENTENCE LIVES IN THE TEXT ROOT. `promise.file` is relative to that
+  // root, which is not always one of the code roots passed with `--code`.
+  if (index.textRoot) {
+    const fromText = existingFile(path.join(index.textRoot, rel));
+    if (fromText) return fromText;
+  }
+  for (const r of index.roots || []) {
+    const candidates = [path.join(r.root, rel)];
+    const prefix = r.label + '/';
+    if (rel.startsWith(prefix)) candidates.push(path.join(r.root, rel.slice(prefix.length)));
+    for (const candidate of candidates) {
+      const found = existingFile(candidate);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
+const NAME_STOP = /^(the|a|an|this|that|these|those|our|its|their|his|her|my|your)$/i;
+// A CLI OPTION IS NOT A PACKAGE KEY. "option" used to send "removed the
+// verbose option" down the package.json path, which then covered a flag that
+// was still in the code.
+const FIELD_WORD = /\b(field|property|key)\b/i;
+
+function backtickedFieldName(text) {
+  const tick = /`([A-Za-z_$][\w$.-]*)`\s+(?:field|property|key)\b/i.exec(String(text || ''));
+  return tick ? tick[1] : null;
+}
+
+function soleBacktickedName(text) {
+  const ticks = [...String(text || '').matchAll(/`([A-Za-z_$][\w$.-]*)`/g)].map(m => m[1]);
+  return ticks.length === 1 ? ticks[0] : null;
+}
+
+function headingCanNameField(plain) {
+  // A LONE BACKTICK IS THE FIELD only when the heading is about a removal
+  // or about a field. "## Notes about `cache`" is neither.
+  return FIELD_WORD.test(plain) || /\b(removed|dropped|deleted)\b/i.test(plain);
+}
+
+function nameFromHeading(line) {
+  const plain = String(line || '').replace(/[*_]/g, '');
+  const tick = backtickedFieldName(plain) || (headingCanNameField(plain) ? soleBacktickedName(plain) : null);
+  if (tick) return tick;
+  const re = /\b([A-Za-z_$][\w$.-]*)\s+(?:field|property|key)\b/ig;
+  let m;
+  while ((m = re.exec(plain)) !== null) {
+    if (!NAME_STOP.test(m[1])) return m[1];
+  }
+  return null;
+}
+
+function sourceLines(promise, index) {
+  const file = promiseSourcePath(promise, index);
+  if (!file) return null;
+  try { return fs.readFileSync(file, 'utf8').split(/\r?\n/); } catch { return null; }
+}
+
+function paragraphAround(lines, lineNo) {
+  const start = Math.min(lines.length, Math.max(0, (lineNo || 1) - 1));
+  let from = start;
+  while (from > 0 && lines[from - 1].trim() !== '') from--;
+  let to = start;
+  while (to + 1 < lines.length && lines[to + 1].trim() !== '') to++;
+  return lines.slice(from, to + 1).join('\n');
+}
+
+function nearestHeading(lines, lineNo) {
+  const start = Math.min(lines.length, Math.max(0, (lineNo || 1) - 1));
+  for (let i = start; i >= 0; i--) {
+    if (/^\s{0,3}#{1,6}\s/.test(lines[i])) return lines[i];
+  }
+  return null;
+}
+
+// A PAST-TENSE REMOVAL NAMES THE THING THAT IS GONE, sometimes only in the
+// heading above the sentence. "we have removed this field" under
+// "## Dropped the browser field" is about `browser`, and that name is what
+// package.json can still be asked about. Markdown collection strips backticks
+// from the sentence, so the source paragraph is read as well.
+function removedName(promise, index) {
+  const sentence = String(promise.sentence || '');
+  // THE NAME HAS TO SIT NEXT TO field, property, OR key. The first backtick
+  // in the sentence is often an unrelated span such as `docs`.
+  const inSentence = backtickedFieldName(sentence);
+  if (inSentence) return inSentence;
+
+  const lines = sourceLines(promise, index);
+  if (!lines) return null;
+  // THE FIRST BACKTICK IN THE PARAGRAPH IS NOT ALWAYS THE FIELD. Markdown
+  // stores the paragraph start as the line, so an earlier code span such as
+  // `docs` would otherwise hide the heading that actually names the field.
+  const fromSource = backtickedFieldName(paragraphAround(lines, promise.line));
+  if (fromSource) return fromSource;
+  const heading = nearestHeading(lines, promise.line);
+  return heading ? nameFromHeading(heading) : null;
+}
+
+function aboutPackageField(promise, index) {
+  const sentence = String(promise.sentence || '');
+  if (FIELD_WORD.test(sentence)) return true;
+  const lines = sourceLines(promise, index);
+  if (!lines) return false;
+  if (FIELD_WORD.test(paragraphAround(lines, promise.line))) return true;
+  const heading = nearestHeading(lines, promise.line);
+  return !!(heading && FIELD_WORD.test(heading));
+}
+
+function skipManifest(rel) {
+  return /(^|\/)(examples|fixtures|tests?)(\/|$)/i.test(rel);
+}
+
+function topLevelKeyHit(src, name) {
+  let pkg;
+  try { pkg = JSON.parse(src); } catch { return { unreadable: true }; }
+  if (!pkg || typeof pkg !== 'object' || Array.isArray(pkg)) return { unreadable: true };
+  if (!Object.prototype.hasOwnProperty.call(pkg, name)) return null;
+  const re = new RegExp('"' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '"\\s*:');
+  const lines = src.split(/\r?\n/);
+  let best = null;
+  for (let i = 0; i < lines.length; i++) {
+    if (!re.test(lines[i])) continue;
+    const indent = (lines[i].match(/^\s*/) || [''])[0].length;
+    if (!best || indent < best.indent) best = { line: i + 1, text: lines[i].trim().slice(0, 160), indent };
+  }
+  return best || { line: 1, text: '"' + name + '"', indent: 0 };
+}
+
+function stillPresent(index, promise) {
+  const name = removedName(promise, index);
+  if (name == null) return null;
+  const manifests = [];
+  for (const r of index.roots || []) {
+    walkRoot(r.root, (p, base) => {
+      if (base !== 'package.json') return;
+      const rel = path.relative(r.root, p).replace(/\\/g, '/');
+      if (skipManifest(rel)) return;
+      manifests.push({ root: r, file: p, rel });
+    });
+  }
+  if (!manifests.length) return null;
+  const left = [];
+  let unreadable = false;
+  for (const m of manifests) {
+    let src;
+    try { src = fs.readFileSync(m.file, 'utf8'); } catch { unreadable = true; continue; }
+    const hit = topLevelKeyHit(src, name);
+    if (hit && hit.unreadable) { unreadable = true; continue; }
+    if (!hit) continue;
+    left.push({
+      file: m.root.label + '/' + m.rel,
+      line: hit.line,
+      text: hit.text,
+    });
+  }
+  // A PRESENT FIELD IS STILL A FINDING even when another manifest cannot be
+  // read. Only an empty result plus an unreadable manifest is elsewhere:
+  // the field might still be sitting in the file we could not check.
+  if (left.length) return left;
+  if (unreadable) return null;
+  return left;
+}
+
+// YAML IS NOT IN THE CODE INDEX, and a Dependabot cooldown lives there.
+// "We keep the 7 day Dependabot delay" is a storage promise whose number is
+// the delay; `default-days: 7` inside the cooldown block of
+// `.github/dependabot.yml` is the witness. A `delay: 7` in a workflow file
+// is not that setting.
+function delayWitness(index, numbers) {
+  if (!numbers.length) return null;
+  const dependabot = /(^|\/)\.github\/dependabot\.ya?ml$/i;
+  const valueRe = /\b(?:default-days|cooldown)\b\s*:\s*['"]?(\d+)/i;
+  for (const r of index.roots || []) {
+    const files = [];
+    walkRoot(r.root, (p) => {
+      const rel = path.relative(r.root, p).replace(/\\/g, '/');
+      if (dependabot.test(rel)) files.push(p);
+    });
+    for (const f of files) {
+      const relPath = path.relative(r.root, f).replace(/\\/g, '/');
+      let src;
+      try { src = fs.readFileSync(f, 'utf8'); } catch { continue; }
+      const lines = src.split(/\r?\n/);
+      const rel = r.label + '/' + relPath;
+      let blockIndent = null;
+      for (let i = 0; i < lines.length; i++) {
+        if (/^\s*(#|\/\/)/.test(lines[i]) || lines[i].trim() === '') continue;
+        const indent = (lines[i].match(/^\s*/) || [''])[0].length;
+        if (blockIndent != null && indent <= blockIndent) blockIndent = null;
+        const start = /^(\s*)cooldown\s*:/i.exec(lines[i]);
+        if (start) {
+          blockIndent = start[1].length;
+          const inline = valueRe.exec(lines[i]);
+          if (inline && numbers.includes(inline[1])) {
+            return { file: rel, line: i + 1, text: lines[i].trim().slice(0, 160) };
+          }
+          continue;
+        }
+        if (blockIndent == null) continue;
+        const m = valueRe.exec(lines[i]);
+        if (!m || !numbers.includes(m[1])) continue;
+        return { file: rel, line: i + 1, text: lines[i].trim().slice(0, 160) };
+      }
+    }
+  }
+  return null;
+}
+
 export function judge(promise, index) {
   const spec = WITNESSES[promise.area];
   const hits = index.hits[promise.area];
@@ -364,12 +598,35 @@ export function judge(promise, index) {
 
   // ---- affirmative: something must do the thing
   if (hits.witness.length === 0) {
+    // A COMPLETED REMOVAL LEAVES NO LINE THAT PERFORMS IT. "we have removed
+    // this field" is kept when the named field is gone from package.json, and
+    // reported when it is still there. A missing name is not proof the field
+    // lives somewhere else: the ordinary no-witness path still reports it.
+    // An unreadable manifest stays elsewhere, because the key might still be
+    // in the file that could not be checked.
+    if (promise.area === 'deletion' && /^we-did$|^i-did$/.test(promise.form || '') && aboutPackageField(promise, index)) {
+      const name = removedName(promise, index);
+      if (name == null) {
+        return { verdict: 'no-witness', why: 'venueButNothingDoesIt', evidence: hits.venue.slice(0, 4), numbers: [], caveat: caveat(index), searched: index.roots.map(r => r.label) };
+      }
+      const left = stillPresent(index, promise);
+      if (left == null) {
+        return { verdict: 'elsewhere', why: 'completedRemovalNotCheckable', evidence: [], numbers: [] };
+      }
+      if (left.length === 0) {
+        return { verdict: 'covered', why: 'removedThingAbsent', evidence: [], numbers: [], caveat: null, searched: index.roots.map(r => r.label) };
+      }
+      return { verdict: 'no-witness', why: 'removedThingStillPresent', evidence: left.slice(0, 4), numbers: [], caveat: caveat(index), searched: index.roots.map(r => r.label) };
+    }
     return { verdict: 'no-witness', why: 'venueButNothingDoesIt', evidence: hits.venue.slice(0, 4), numbers: [], caveat: caveat(index), searched: index.roots.map(r => r.label) };
   }
 
   const numbers = numbersIn(promise);
   if (numbers.length) {
-    const withNumber = numberWitness(index, promise.area, numbers);
+    let withNumber = numberWitness(index, promise.area, numbers);
+    if (!withNumber && promise.area === 'storage' && /\b(delay|cooldown)\b/i.test(promise.sentence || '')) {
+      withNumber = delayWitness(index, numbers);
+    }
     if (!withNumber) {
       // THE PARTIAL CASE, AND THE ONE THE TOOL WAS BUILT FOR. There is a delete
       // in the code and the sentence promises a delete AFTER NINETY DAYS. The
