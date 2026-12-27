@@ -16,7 +16,8 @@ Changes on `main` after 0.3.0. No new version has been released yet.
   file first, reports a failure in the step summary, and does not upload a
   stale report. An exit 2 run that still writes a fresh SARIF file reports
   that file and marks the scan incomplete. Step-summary table cells are
-  escaped, and the table stops at 50 rows.
+  escaped, and the table stops at 50 rows, with "1 more finding" or
+  "N more findings" when rows are omitted.
 * Supply-chain files: `SECURITY.md`, weekly Dependabot updates, and least-privilege
   workflow permissions with `persist-credentials: false` on checkout.
 

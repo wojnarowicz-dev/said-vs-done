@@ -174,8 +174,26 @@ function runCli(args, opts = {}) {
     const capped = github.formatStepSummary(many);
     const cappedRows = capped.split('\n').filter((line) => /^\| said-vs-done\//.test(line));
     check('step summary caps the findings table at 50 rows', cappedRows.length === 50, String(cappedRows.length));
-    check('step summary notes overflow after 50 rows', /\.\.\.and 1 more findings/.test(capped), capped.slice(-80));
+    check('step summary notes a single overflow finding in the singular', /\.\.\.and 1 more finding$/.test(capped.trim()), capped.slice(-80));
     check('step summary omits findings past the 50-row cap', !capped.includes('finding 50'), capped.slice(-120));
+
+    const overflowMany = {
+      runs: [{
+        results: Array.from({ length: 52 }, (_, i) => ({
+          ruleId: 'said-vs-done/no-witness',
+          level: 'error',
+          message: { text: 'extra ' + i },
+          locations: [{
+            physicalLocation: {
+              artifactLocation: { uri: 'h' + i + '.html' },
+              region: { startLine: 1 },
+            },
+          }],
+        })),
+      }],
+    };
+    const overflowMd = github.formatStepSummary(overflowMany);
+    check('step summary notes plural overflow after 50 rows', /\.\.\.and 2 more findings/.test(overflowMd), overflowMd.slice(-80));
 
     const exact = {
       runs: [{
@@ -195,7 +213,7 @@ function runCli(args, opts = {}) {
     const exactMd = github.formatStepSummary(exact);
     const exactRows = exactMd.split('\n').filter((line) => /^\| said-vs-done\//.test(line));
     check('step summary keeps all 50 rows when there is no overflow', exactRows.length === 50, String(exactRows.length));
-    check('step summary omits the overflow note at exactly 50 findings', !/more findings/.test(exactMd), exactMd.slice(-80));
+    check('step summary omits the overflow note at exactly 50 findings', !/more findings?/.test(exactMd), exactMd.slice(-80));
   }
 }
 
@@ -522,14 +540,26 @@ function runCli(args, opts = {}) {
         const incompleteOutputs = fs.readFileSync(incompleteOutput, 'utf8');
         const incompleteMd = fs.readFileSync(incompleteSummary, 'utf8');
         const freshSarif = path.join(incompleteDir, 'fresh.sarif');
+        const freshDoc = fs.existsSync(freshSarif)
+          ? JSON.parse(fs.readFileSync(freshSarif, 'utf8'))
+          : { runs: [{ results: [] }] };
+        const freshResults = (freshDoc.runs && freshDoc.runs[0] && freshDoc.runs[0].results) || [];
+        const expectedFindings = freshResults.filter((r) => r.ruleId === 'said-vs-done/no-witness').length;
         check('incomplete scan with a fresh SARIF file exits 2', incompleteStep.status === 2,
           'exit ' + incompleteStep.status);
         check('incomplete scan writes a fresh SARIF report', fs.existsSync(freshSarif)
-          && JSON.parse(fs.readFileSync(freshSarif, 'utf8')).runs[0].results.length > 0);
+          && freshResults.length > 0);
         check('incomplete scan records sarif_ready=true for the fresh report',
           /sarif_ready=true/.test(incompleteOutputs), incompleteOutputs);
+        check('incomplete scan records findings_count from the fresh report',
+          new RegExp('^findings_count=' + expectedFindings + '$', 'm').test(incompleteOutputs),
+          incompleteOutputs);
+        check('incomplete scan prints a summary of the fresh findings',
+          new RegExp(freshResults.length + ' finding').test(incompleteStep.stdout || ''),
+          (incompleteStep.stdout || '').slice(0, 200));
         check('incomplete scan does not claim the SARIF report is missing',
-          !/SARIF report is not available/.test(incompleteStep.stdout || ''),
+          !/SARIF report is not available|No fresh SARIF report is available/.test(
+            (incompleteStep.stdout || '') + incompleteMd),
           (incompleteStep.stdout || '').slice(0, 200));
         check('incomplete scan does not report a clean pass',
           !/0 findings, pass|Pass: 0 findings/i.test((incompleteStep.stdout || '') + incompleteMd),

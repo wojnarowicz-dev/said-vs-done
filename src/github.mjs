@@ -102,7 +102,8 @@ export function formatStepSummary(doc, { incomplete = false } = {}) {
       ' |\n';
   }
   if (results.length > STEP_SUMMARY_ROW_CAP) {
-    out += '\n...and ' + (results.length - STEP_SUMMARY_ROW_CAP) + ' more findings\n';
+    const extra = results.length - STEP_SUMMARY_ROW_CAP;
+    out += '\n...and ' + extra + ' more finding' + (extra === 1 ? '' : 's') + '\n';
   }
   if (incomplete) out += '\nScan incomplete. Some input could not be read.\n';
   return out;
