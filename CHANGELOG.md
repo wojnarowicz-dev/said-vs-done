@@ -6,6 +6,24 @@ All notable changes to this project are documented in this file.
 
 Changes on `main` after 0.3.0. No new version has been released yet.
 
+* GitHub Action step summaries, inline annotations, and optional SHA-pinned SARIF upload.
+  The Action no longer prints raw SARIF JSON to the CI log. `--format github`
+  emits workflow commands, `--quiet` / `-q` suppresses the text report, and
+  SARIF rules now carry `helpUri`, `help`, and security metadata.
+  `--quiet` also covers `--sarif` text runs. The Action lowercases `format`,
+  keeps JSON stdout free of workflow commands, and uploads SARIF even when
+  the scan step fails on findings. A failed scan removes any leftover SARIF
+  file first, reports a failure in the step summary, and does not upload a
+  stale report. An exit 2 run that still writes a fresh SARIF file reports
+  that file and marks the scan incomplete. A partial read that still
+  reports findings is also marked incomplete, even when the CLI exits 1.
+  `done` now counts skipped unreadable pages in `couldNotBeRead`, the same
+  way `say` already did.
+  Step-summary table cells are escaped, and the table stops at 50 rows,
+  with "1 more finding" or "N more findings" when rows are omitted.
+* Supply-chain files: `SECURITY.md`, weekly Dependabot updates, and least-privilege
+  workflow permissions with `persist-credentials: false` on checkout.
+
 * **Three false alarms no longer fire** (#10).
   * Plural "answers" after "questions and" is read as a noun, not as a
     promise to reply. "We answer questions" is still a promise to reply.

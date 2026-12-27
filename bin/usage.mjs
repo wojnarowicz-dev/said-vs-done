@@ -37,9 +37,10 @@ export function help(COMMANDS, code = 0) {
   // is the one this tool needs: a question it cannot answer is not a failure
   // to look.
   w(t('helpFormatSec'));
-  w('  --format <text|json|sarif>  ' + t('helpFormatOpt'));
-  w('  --sarif <file>              ' + t('helpSarifOpt'));
-  w('  --mcp (mcp)                 ' + t('helpMcpOpt'));
+  w('  --format <text|json|sarif|github>  ' + t('helpFormatOpt'));
+  w('  --sarif <file>                     ' + t('helpSarifOpt'));
+  w('  --quiet, -q                        ' + t('helpQuietOpt'));
+  w('  --mcp (mcp)                        ' + t('helpMcpOpt'));
   w('');
   w(t('usageExitTitle'));
   w(t('usageExit0'));

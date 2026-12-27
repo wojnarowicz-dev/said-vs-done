@@ -180,7 +180,13 @@ console.log('said-vs-done — SARIF 2.1.0 tests');
       assert.ok(runAt >= 0, 'action.yml must contain a run: | script');
       const script = action.slice(runAt + '\n      run: |\n'.length)
         .split('\n')
-        .map((line) => (line.startsWith('        ') ? line.slice(8) : line))
+        .reduce((acc, line) => {
+          if (acc.done) return acc;
+          if (!(line.startsWith('        ') || line === '')) return { done: true, lines: acc.lines };
+          acc.lines.push(line.startsWith('        ') ? line.slice(8) : line);
+          return acc;
+        }, { done: false, lines: [] })
+        .lines
         .join('\n')
         .replaceAll('${{ github.action_path }}', ROOT);
 
@@ -198,10 +204,15 @@ console.log('said-vs-done — SARIF 2.1.0 tests');
           INPUT_FORMAT: 'sarif',
           INPUT_SARIF_FILE: 'said-vs-done.sarif',
           INPUT_FAIL_ON_FINDINGS: 'true',
+          INPUT_ANNOTATIONS: 'true',
+          INPUT_UPLOAD_SARIF: 'false',
           GITHUB_OUTPUT: outputFile,
+          GITHUB_ACTION_PATH: ROOT,
           RUNNER_TEMP: tmp,
         },
       });
+      assert.doesNotMatch(step.stdout || '', /^\s*\{/,
+        'sarif format must not dump raw SARIF JSON to stdout: ' + (step.stdout || '').slice(0, 80));
       assert.doesNotMatch(step.stderr || '', /command not found|syntax error/,
         'action.yml comments must not run as shell commands: ' + (step.stderr || ''));
       const outputs = fs.readFileSync(outputFile, 'utf8');

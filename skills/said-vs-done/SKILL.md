@@ -21,6 +21,7 @@ npx said-vs-done done <text-dir> --code <repo> --only no-witness
 npx said-vs-done done <text-dir> --code <repo> --tier all
 npx said-vs-done done <text-dir> --code <repo> --format json
 npx said-vs-done done <text-dir> --code <repo> --format sarif
+npx said-vs-done done <text-dir> --code <repo> --format github
 npx said-vs-done done <text-dir> --code <repo> --sarif said-vs-done.sarif
 npx said-vs-done done <text-dir> --code <repo> --json run.json
 npx said-vs-done diff previous.json current.json
@@ -30,7 +31,7 @@ The first path is where the sentences live. `--code` is every repository that ho
 
 `--json <file>` writes a snapshot. A later run against the same file reports only new findings.
 
-`--format json` prints the snapshot on stdout. `--format sarif` prints SARIF 2.1.0 on stdout. `--sarif <file>` writes that report to a file. SARIF results omit `covered` promises.
+`--format json` prints the snapshot on stdout. `--format sarif` prints SARIF 2.1.0 on stdout. `--format github` prints GitHub workflow annotations. `--sarif <file>` writes that report to a file. `--quiet` suppresses the text report and keeps the exit code. SARIF results omit `covered` promises.
 
 `--tier all` also judges impersonal sentences. Default `done` judges `sure` only.
 

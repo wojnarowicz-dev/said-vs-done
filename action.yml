@@ -18,7 +18,7 @@ inputs:
     required: false
     default: '.'
   format:
-    description: 'Output format: sarif, json, or text'
+    description: 'Output format: sarif, json, github, or text'
     required: false
     default: 'sarif'
   sarif-file:
@@ -29,20 +29,31 @@ inputs:
     description: 'Fail the workflow step when unbacked promises are found (true or false)'
     required: false
     default: 'true'
+  annotations:
+    description: 'Emit GitHub workflow annotations for each finding (true or false)'
+    required: false
+    default: 'true'
+  upload-sarif:
+    description: 'Upload the SARIF report to GitHub code scanning (true or false)'
+    required: false
+    default: 'false'
 
 outputs:
   findings-count:
     description: 'Number of actionable findings detected'
-    value: ${{ steps.run.outputs.findings_count }}
+    value: ${{ steps.scan.outputs.findings_count }}
   sarif-file:
     description: 'Path to the generated SARIF 2.1.0 file'
-    value: ${{ steps.run.outputs.sarif_file }}
+    value: ${{ steps.scan.outputs.sarif_file }}
+  sarif-ready:
+    description: 'true when this run wrote a fresh SARIF report'
+    value: ${{ steps.scan.outputs.sarif_ready }}
 
 runs:
   using: 'composite'
   steps:
     - name: Run said-vs-done
-      id: run
+      id: scan
       shell: bash
       env:
         INPUT_COMMAND: ${{ inputs.command }}
@@ -51,26 +62,66 @@ runs:
         INPUT_FORMAT: ${{ inputs.format }}
         INPUT_SARIF_FILE: ${{ inputs.sarif-file }}
         INPUT_FAIL_ON_FINDINGS: ${{ inputs.fail-on-findings }}
+        INPUT_ANNOTATIONS: ${{ inputs.annotations }}
+        INPUT_UPLOAD_SARIF: ${{ inputs.upload-sarif }}
       run: |
         set +e
         OUT_FILE="$(mktemp "${RUNNER_TEMP:-/tmp}/said-vs-done-output.XXXXXX")"
-        trap 'rm -f "$OUT_FILE"' EXIT
+        SNAP_FILE="$(mktemp "${RUNNER_TEMP:-/tmp}/said-vs-done-snap.XXXXXX")"
+        rm -f "$SNAP_FILE"
+        trap 'rm -f "$OUT_FILE" "$SNAP_FILE"' EXIT
+
+        INPUT_FORMAT="$(printf '%s' "$INPUT_FORMAT" | tr '[:upper:]' '[:lower:]')"
 
         ARGS=("$INPUT_COMMAND" "$INPUT_PATH")
         if [ "$INPUT_COMMAND" = "done" ]; then
           ARGS+=("--code" "$INPUT_CODE")
         fi
-        ARGS+=("--lang" "en" "--format" "$INPUT_FORMAT")
+        ARGS+=("--lang" "en" "--format" "$INPUT_FORMAT" "--json" "$SNAP_FILE")
         if [ -n "$INPUT_SARIF_FILE" ]; then
+          rm -f -- "$INPUT_SARIF_FILE"
           ARGS+=("--sarif" "$INPUT_SARIF_FILE")
         fi
 
-        node "${{ github.action_path }}/bin/said-vs-done.mjs" "${ARGS[@]}" > "$OUT_FILE"
+        node "$GITHUB_ACTION_PATH/bin/said-vs-done.mjs" "${ARGS[@]}" > "$OUT_FILE"
         EXIT_CODE=$?
-        cat "$OUT_FILE"
+
+        SARIF_READY=false
+        if [ -n "$INPUT_SARIF_FILE" ] && [ -f "$INPUT_SARIF_FILE" ]; then
+          SARIF_READY=true
+        fi
+
+        UNREAD=0
+        if [ -f "$SNAP_FILE" ]; then
+          UNREAD=$(node -e "
+            const d = JSON.parse(require('fs').readFileSync(process.argv[1], 'utf8'));
+            const n = d && d.summary && d.summary.unreachableIs
+              ? d.summary.unreachableIs.couldNotBeRead : 0;
+            console.log(typeof n === 'number' && n > 0 ? n : 0);
+          " "$SNAP_FILE" 2>/dev/null || echo 0)
+        fi
+
+        SUMMARY_FLAG=""
+        if [ "$EXIT_CODE" -eq 2 ] || [ "${UNREAD:-0}" -gt 0 ]; then
+          SUMMARY_FLAG="incomplete"
+        fi
 
         FINDINGS_COUNT=0
-        if [ -f "$INPUT_SARIF_FILE" ]; then
+        if [ "$SARIF_READY" = "true" ]; then
+          if [ "$INPUT_FORMAT" = "sarif" ]; then
+            node "$GITHUB_ACTION_PATH/src/github.mjs" summary "$INPUT_SARIF_FILE" "$SUMMARY_FLAG"
+          else
+            cat "$OUT_FILE"
+          fi
+
+          if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+            node "$GITHUB_ACTION_PATH/src/github.mjs" markdown "$INPUT_SARIF_FILE" "$SUMMARY_FLAG" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+          if [ "$INPUT_ANNOTATIONS" = "true" ] && [ "$INPUT_FORMAT" != "github" ] && [ "$INPUT_FORMAT" != "json" ]; then
+            node "$GITHUB_ACTION_PATH/src/github.mjs" annotations "$INPUT_SARIF_FILE"
+          fi
+
           FINDINGS_COUNT=$(node -e "
             const d = JSON.parse(require('fs').readFileSync(process.argv[1], 'utf8'));
             const rs = (d.runs && d.runs[0] && d.runs[0].results) ? d.runs[0].results : [];
@@ -84,10 +135,25 @@ runs:
               : rs.filter(r => r.ruleId === 'said-vs-done/no-witness').length;
             console.log(n);
           " "$INPUT_SARIF_FILE" "$INPUT_COMMAND" 2>/dev/null || echo 0)
+        else
+          if [ "$INPUT_FORMAT" = "sarif" ]; then
+            echo "said-vs-done: scan failed; SARIF report is not available"
+          else
+            cat "$OUT_FILE"
+          fi
+
+          if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+            {
+              echo "## said-vs-done"
+              echo
+              echo "Scan failed. No fresh SARIF report is available."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
         fi
 
         echo "findings_count=$FINDINGS_COUNT" >> "$GITHUB_OUTPUT"
         echo "sarif_file=$INPUT_SARIF_FILE" >> "$GITHUB_OUTPUT"
+        echo "sarif_ready=$SARIF_READY" >> "$GITHUB_OUTPUT"
 
         if [ "$EXIT_CODE" -eq 2 ]; then
           exit 2
@@ -98,3 +164,10 @@ runs:
           exit "$EXIT_CODE"
         fi
         exit 0
+
+    - name: Upload SARIF
+      if: ${{ always() && inputs.upload-sarif == 'true' && steps.scan.outputs.sarif_ready == 'true' }}
+      uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
+      with:
+        sarif_file: ${{ inputs.sarif-file }}
+        category: said-vs-done

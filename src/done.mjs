@@ -11,6 +11,7 @@ import { t } from './lang.mjs';
 import { makeFlag, flagAll } from './args.mjs';
 import { loadConfig } from './config.mjs';
 import { findPromises } from './say.mjs';
+import { unreadableFiles } from './collect.mjs';
 import { indexCode, judge, VERDICTS } from './coverage.mjs';
 import { noSourcesIn } from './population.mjs';
 import { summaryOf, exitCodeFor } from './summary.mjs';
@@ -125,7 +126,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       scopeStated: r.explicit,
     },
     findings: toFindings(shown),
-    summary: summaryOf(counts, { textRead: r.stage1.files, codeFiles: r.index.files }),
+    summary: summaryOf(counts, {
+      textRead: r.stage1.files, codeFiles: r.index.files, unreadable: unreadableFiles().length,
+    }),
   });
 
   console.log(t('doneTitle'));
@@ -160,6 +163,17 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   }
   if (w.toShow.length > TOP) console.log('  ... and ' + (w.toShow.length - TOP) + ' more');
 
+  // SAID LAST, so it is the line left on screen rather than something scrolled
+  // past. A skipped page is not a page with no promises in it.
+  const skipped = unreadableFiles();
+  if (skipped.length) {
+    console.log('');
+    console.log(t('unreadableFiles', skipped.length,
+      skipped.slice(0, 5).map(u => u.rel + ' (' + u.code + ')').join(', ') +
+      (skipped.length > 5 ? ', ...' : '')));
+    console.log(t('unreadableHint'));
+  }
+
   // FOUR STATES, ONE LINE, BECAUSE A BUILD READS ONE NUMBER. The terminal can
   // tell "eight promises nothing keeps" from "no policy text found"; a CI job
   // gets an exit code, and without this the two arrive identical.
@@ -169,7 +183,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     summary.notApplicable, summary.unreachable));
   if (summary.unreachableIs.aQuestionForAPerson > 0)
     console.log(t('summaryQuestions', summary.unreachableIs.aQuestionForAPerson));
-  if (summary.unreachableIs.couldNotBeRead > 0) console.log(t('summaryUnread'));
+  if (summary.unreachableIs.couldNotBeRead > 0) {
+    // NOTHING READ AT ALL still names exit 2. A partial skip does not: some
+    // pages were read, and those verdicts stand.
+    if (r.stage1.files === 0 || r.index.files === 0) console.log(t('summaryUnread'));
+    else console.log(t('summaryUnreadPartial', summary.unreachableIs.couldNotBeRead));
+  }
 
   // EXIT CODE. 1 means there are NEW promises the searched code does not keep;
   // `--fail-on-state` makes any of them enough. 2 means something could not be

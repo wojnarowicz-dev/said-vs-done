@@ -12,7 +12,7 @@ How this repository checks itself. The first screen of the project is the [READM
 
 ## CI coverage
 
-The green CI badge covers **12 of the 13 layers**, on Node 18, 20 and 22, on Ubuntu and Windows.
+The green CI badge covers **13 of the 14 layers**, on Node 18, 20 and 22, on Ubuntu and Windows.
 
 The remaining layer is `known-answers`. All three known answers need two private checkouts, so CI runs them, finds no material, and reports **exit 2 — neither a pass nor a failure**. Point the layer at the material with `SVD_WEB` and `SVD_APP` to get an exit of 0. In CI, treat 2 as a warning rather than a break: the job stays green, a `::warning::` annotation is raised, and the run summary names every known answer that could not be checked.
 
@@ -24,7 +24,7 @@ The numbers above are checked by `test/readme.mjs` against a real run of `known-
 
 Each catches something none of the others can.
 
-<!-- svd:claim name=testLayers value=13 -->
+<!-- svd:claim name=testLayers value=14 -->
 
 | layer | what only it can catch |
 |---|---|
@@ -39,10 +39,11 @@ Each catches something none of the others can.
 | `npm run lang-check` | half a translation, which no fingerprint covers |
 | `npm run summary` | the four numbers missing from one command of two, or from one path of two |
 | `npm run sarif` | SARIF 2.1.0 output drifting from the schema or the CLI |
+| `npm run cli` | GitHub annotations, quiet mode, Action summaries, or packaging drifting from the CLI |
 | `npm run mcp` | the stdio MCP server drifting from JSON-RPC 2.0 |
 | `npm run readme` | the README and these docs drifting away from what they describe |
 
-`npm test` runs all thirteen.
+`npm test` runs all fourteen.
 
 ## The known answers
 
