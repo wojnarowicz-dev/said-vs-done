@@ -10,7 +10,7 @@
 
 <sub>Claude Code plugin · MCP server · GitHub Action · Node 18+ · Linux and Windows</sub>
 
-[Quick start](#quick-start) · [Reference](docs/reference.md) · [Testing](docs/testing.md) · [Changelog](CHANGELOG.md)
+[Quick start](#quick-start) · [GitHub Action](#github-action) · [Reference](docs/reference.md) · [Testing](docs/testing.md) · [Changelog](CHANGELOG.md)
 
 ![said-vs-done terminal demo](https://raw.githubusercontent.com/wojnarowicz-dev/said-vs-done/main/docs/demo.svg)
 
@@ -37,7 +37,15 @@ Zero runtime dependencies. Node 18 or newer. Reads Polish, English, German and S
 
 ## Quick start
 
-Clone this repository, then run the example:
+Check your own project with one command, nothing to clone:
+
+```bash
+npx said-vs-done done . --code .
+```
+
+It reads the promises in your docs, pages and UI copy and checks them against your code.
+
+To try the bundled example, clone this repository and run:
 
 ```bash
 npx said-vs-done done examples/hook --code examples/hook
@@ -45,42 +53,7 @@ npx said-vs-done done examples/hook --code examples/hook
 
 This page describes 0.3.0. npm still serves 0.2.3; until 0.3.0 is published, install the current code in your project with `npm install -D github:wojnarowicz-dev/said-vs-done` and the command above will use it.
 
-```
-# said-vs-done / done: is there anything in the code that keeps them
-text=examples/hook
-code : examples/hook   (3 files)
-promises(sure)=3   code files indexed=3
-
-VERDICTS: covered=2  no-witness=1  inspect=0  elsewhere=0
-settings: exclusions: 0 (config: examples/hook/.said-vs-done.json)
-
--> covered     something in the code does it, and where the promise carries a
-                number the number is there too
-   no-witness  the machinery IS in the searched code and nothing keeps the promise
-   elsewhere   the machinery is not in the searched code; nothing here settles it
-   inspect     a negated promise: absence proves nothing, so the places that
-                could break it are listed instead
-
-  covered    [en] deletion  We delete your reports after 90 days.
-        index.html:4  why=witnessWithTheNumber  numbers=90
-        -> hook/purge.sql:2
-  covered    [en] response  We reply within a day.
-        index.html:5  why=witness
-        -> hook/mailer.js:2
-        -> hook/mailer.js:4
-        -> hook/mailer.js:5
-  no-witness [en] encryption  We encrypt your files.
-        index.html:6  why=venueButNothingDoesIt
-        -> hook/vault.js:3
-
-summary: actionable=1  explained=2  notApplicable=0  unreachable=0
-```
-
-Two kept, one broken. Against your own tree:
-
-```bash
-npx said-vs-done done . --code .
-```
+Two kept, one broken.
 
 The first argument is where the sentences live. `--code` is where the code that should keep them lives. They are often the same directory; on a project split across repositories, `--code` takes several paths.
 

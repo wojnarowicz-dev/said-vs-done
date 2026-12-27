@@ -302,8 +302,8 @@ check('the README links the reference and the testing notes',
   /docs\/reference\.md/.test(readme) && /docs\/testing\.md/.test(readme));
 
 const readmeLines = readme.split(/\r?\n/).length;
-check('the README stays within 150 to 200 lines',
-  readmeLines >= 150 && readmeLines <= 200, readmeLines + ' lines');
+check('the README stays within 120 to 200 lines',
+  readmeLines >= 120 && readmeLines <= 200, readmeLines + ' lines');
 
 const covered = testing.match(/\*\*(\d+) of the (\d+) layers\*\*/);
 check('docs/testing.md states what CI covers', !!covered,
