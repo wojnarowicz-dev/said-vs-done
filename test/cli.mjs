@@ -573,6 +573,62 @@ function runCli(args, opts = {}) {
       } finally {
         fs.rmSync(incompleteDir, { recursive: true, force: true });
       }
+
+      const partialDir = fs.mkdtempSync(path.join(os.tmpdir(), 'svd-cli-partial-'));
+      try {
+        fs.mkdirSync(path.join(partialDir, 'docs'));
+        fs.writeFileSync(path.join(partialDir, 'docs', 'privacy.md'),
+          'We delete your account within 30 days of your request.\n');
+        fs.writeFileSync(path.join(partialDir, 'docs', 'locked.md'),
+          'We never sell your data.\n');
+        fs.chmodSync(path.join(partialDir, 'docs', 'locked.md'), 0);
+        const partialOutput = path.join(partialDir, 'github-output');
+        const partialSummary = path.join(partialDir, 'step-summary.md');
+        fs.writeFileSync(partialOutput, '');
+        fs.writeFileSync(partialSummary, '');
+        const partialStep = spawnSync('bash', ['-c', script], {
+          cwd: partialDir,
+          encoding: 'utf8',
+          timeout: 30000,
+          env: {
+            ...process.env,
+            INPUT_COMMAND: 'say',
+            INPUT_PATH: path.join(partialDir, 'docs'),
+            INPUT_CODE: partialDir,
+            INPUT_FORMAT: 'sarif',
+            INPUT_SARIF_FILE: 'partial.sarif',
+            INPUT_FAIL_ON_FINDINGS: 'true',
+            INPUT_ANNOTATIONS: 'true',
+            INPUT_UPLOAD_SARIF: 'true',
+            GITHUB_OUTPUT: partialOutput,
+            GITHUB_STEP_SUMMARY: partialSummary,
+            GITHUB_ACTION_PATH: ROOT,
+            RUNNER_TEMP: partialDir,
+          },
+        });
+        const partialOutputs = fs.readFileSync(partialOutput, 'utf8');
+        const partialMd = fs.readFileSync(partialSummary, 'utf8');
+        const partialSarif = path.join(partialDir, 'partial.sarif');
+        check('partial say scan with findings does not fail the Action step',
+          partialStep.status === 0, 'exit ' + partialStep.status);
+        check('partial say scan writes a fresh SARIF report', fs.existsSync(partialSarif)
+          && JSON.parse(fs.readFileSync(partialSarif, 'utf8')).runs[0].results.length > 0);
+        check('partial say scan records sarif_ready=true',
+          /sarif_ready=true/.test(partialOutputs), partialOutputs);
+        check('partial say scan step summary lists the extracted promise',
+          /said-vs-done\//.test(partialMd), partialMd);
+        check('partial say scan step summary says the scan could not finish reading',
+          /incomplete|could not be read|could not finish/i.test(partialMd), partialMd);
+        check('partial say scan stdout summary says the scan was incomplete',
+          /incomplete|could not be read/i.test(partialStep.stdout || ''),
+          (partialStep.stdout || '').slice(0, 240));
+        check('partial say scan does not report a clean pass',
+          !/0 findings, pass|Pass: 0 findings/i.test((partialStep.stdout || '') + partialMd),
+          (partialStep.stdout || '') + partialMd);
+      } finally {
+        try { fs.chmodSync(path.join(partialDir, 'docs', 'locked.md'), 0o644); } catch { /* gone */ }
+        fs.rmSync(partialDir, { recursive: true, force: true });
+      }
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
