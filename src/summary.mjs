@@ -37,14 +37,20 @@
 // same word would silently mean "a parse error" in looks-clean and "a denied
 // promise" here, and a CI job written against one would be wrong about the
 // other.
-export function summaryOf(counts, { textRead = 1, codeFiles = 1 } = {}) {
+export function summaryOf(counts, { textRead = 1, codeFiles = 1, unreadable = 0 } = {}) {
   const n = k => (typeof counts[k] === 'number' ? counts[k] : 0);
 
   // NOTHING READ AT ALL. No promise text found, or no code to search: the run
   // examined nothing and proved nothing, and the sentence it prints about that
   // must not be contradicted by a 0 exit code. Counted as one — the root is
   // the thing that could not be read.
-  const couldNotBeRead = (textRead === 0 || codeFiles === 0) ? 1 : 0;
+  //
+  // A FILE THAT COULD NOT BE OPENED IS THE SAME KIND OF GAP. `say` already
+  // counts those files. `done` reads the same text through stage one, so a
+  // skipped page has to land in this number too; otherwise a partial scan
+  // looks like a complete one.
+  const unreadRoot = (textRead === 0 || codeFiles === 0) ? 1 : 0;
+  const couldNotBeRead = unreadable + unreadRoot;
   const aQuestionForAPerson = n('inspect');
 
   return {

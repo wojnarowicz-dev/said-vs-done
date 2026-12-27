@@ -17,6 +17,8 @@ Changes on `main` after 0.3.0. No new version has been released yet.
   stale report. An exit 2 run that still writes a fresh SARIF file reports
   that file and marks the scan incomplete. A partial read that still
   reports findings is also marked incomplete, even when the CLI exits 1.
+  `done` now counts skipped unreadable pages in `couldNotBeRead`, the same
+  way `say` already did.
   Step-summary table cells are escaped, and the table stops at 50 rows,
   with "1 more finding" or "N more findings" when rows are omitted.
 * Supply-chain files: `SECURITY.md`, weekly Dependabot updates, and least-privilege

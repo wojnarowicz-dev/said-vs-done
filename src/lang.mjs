@@ -43,12 +43,10 @@ const S = {
     en: '   nothing was read here, so this run proves nothing about it (exit 2)',
     pl: '   nic tu nie zostalo odczytane, wiec ten przebieg niczego nie dowodzi (kod 2)' },
   // TWO SENTENCES, NOT ONE — the same correction looks-clean already made. The
-  // line above names exit 2 whatever the run is about to return. In `done`
-  // that was always true: nothing read means no promises, so nothing was ever
-  // actionable. In `say` it is not. A run can read nine files, fail on a tenth
-  // and still report promises — and then it exits 1 while a message claims 2.
-  // A message that states the wrong exit code is the page disagreeing with the
-  // tool, inside the tool.
+  // line above names exit 2 whatever the run is about to return. That is only
+  // true when nothing was read. Both `say` and `done` can read some files,
+  // skip others, and still report promises — and then the run exits 1 while a
+  // message that named 2 would disagree with the tool, inside the tool.
   'summaryUnreadPartial': {
     en: '   {0} file(s) could not be read; what is above stands, what is in them is unknown',
     pl: '   {0} plik(ow) nie dalo sie odczytac; to, co wyzej, jest prawda, a co w nich — nie wiadomo' },
