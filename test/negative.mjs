@@ -338,7 +338,37 @@ console.log('\n  review edge cases that must stay closed');
     verdict === 'no-witness', 'verdict=' + verdict);
 }
 
-const total = MUST_NOT.length + MUST.length + 18;
+{
+  const verdict = withTemp({
+    'README.md': '## Dropped `browser`\n\nwe have removed this field.\n',
+    'store.js': removalVenue,
+    'package.json': '{\n  "name": "demo",\n  "version": "1.0.0"\n}\n',
+  }, (dir) => verdictFor(done(dir).json, 'removed this field'));
+  check('a heading that names the removed field only in backticks is still covered',
+    verdict === 'covered', 'verdict=' + verdict);
+}
+
+{
+  const verdict = withTemp({
+    'README.md': '## Dropped the **browser** field\n\nwe have removed this field.\n',
+    'store.js': removalVenue,
+    'package.json': '{\n  "name": "demo",\n  "version": "1.0.0"\n}\n',
+  }, (dir) => verdictFor(done(dir).json, 'removed this field'));
+  check('Markdown emphasis around a heading field name is ignored',
+    verdict === 'covered', 'verdict=' + verdict);
+}
+
+{
+  const verdict = withTemp({
+    'README.md': delayReadme,
+    'store.js': delayStore,
+    '.github/dependabot.yml': 'version: 2\nupdates:\n  - package-ecosystem: npm\n    directory: "/"\n    schedule:\n      interval: weekly\n    cooldown: { default-days: 7 }\n',
+  }, (dir) => verdictFor(done(dir).json, 'Dependabot delay'));
+  check('an inline cooldown mapping still covers the delay promise',
+    verdict === 'covered', 'verdict=' + verdict);
+}
+
+const total = MUST_NOT.length + MUST.length + 21;
 console.log('\n  ' + (total - failed) + ' passed, ' + failed + ' failed');
 if (failed) {
   console.log('\n  A widening that gains a promise by also gaining one of these is not a gain.');

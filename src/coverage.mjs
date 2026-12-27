@@ -391,12 +391,18 @@ function backtickedFieldName(text) {
   return tick ? tick[1] : null;
 }
 
+function soleBacktickedName(text) {
+  const ticks = [...String(text || '').matchAll(/`([A-Za-z_$][\w$.-]*)`/g)].map(m => m[1]);
+  return ticks.length === 1 ? ticks[0] : null;
+}
+
 function nameFromHeading(line) {
-  const tick = backtickedFieldName(line);
+  const plain = String(line || '').replace(/[*_]/g, '');
+  const tick = backtickedFieldName(plain) || soleBacktickedName(plain);
   if (tick) return tick;
   const re = /\b([A-Za-z_$][\w$.-]*)\s+(?:field|property|key)\b/ig;
   let m;
-  while ((m = re.exec(line)) !== null) {
+  while ((m = re.exec(plain)) !== null) {
     if (!NAME_STOP.test(m[1])) return m[1];
   }
   return null;
@@ -542,6 +548,10 @@ function delayWitness(index, numbers) {
         const start = /^(\s*)cooldown\s*:/i.exec(lines[i]);
         if (start) {
           blockIndent = start[1].length;
+          const inline = valueRe.exec(lines[i]);
+          if (inline && numbers.includes(inline[1])) {
+            return { file: rel, line: i + 1, text: lines[i].trim().slice(0, 160) };
+          }
           continue;
         }
         if (blockIndent == null) continue;
