@@ -48,9 +48,17 @@ function runCli(args, opts = {}) {
   const rules = doc.runs[0].tool.driver.rules;
   check('SARIF emits one rule definition per used verdict', rules.length === 4, String(rules.length));
 
+  const reference = fs.readFileSync(path.join(ROOT, 'docs', 'reference.md'), 'utf8');
   for (const rule of rules) {
     const props = rule.properties || {};
     check(rule.id + ' has helpUri', typeof rule.helpUri === 'string' && rule.helpUri.startsWith('https://'), rule.helpUri);
+    const fragment = typeof rule.helpUri === 'string' ? (rule.helpUri.split('#')[1] || '') : '';
+    check(rule.id + ' helpUri ends with #<anchor>',
+      typeof rule.helpUri === 'string' && /#[A-Za-z0-9._-]+$/.test(rule.helpUri) && fragment.length > 0,
+      rule.helpUri);
+    check(rule.id + ' helpUri anchor exists in docs/reference.md',
+      fragment.length > 0 && (reference.includes('id="' + fragment + '"') || reference.includes("id='" + fragment + "'")),
+      fragment || rule.helpUri);
     check(rule.id + ' has help.text', !!(rule.help && typeof rule.help.text === 'string' && rule.help.text.length > 0));
     check(rule.id + ' has help.markdown', !!(rule.help && typeof rule.help.markdown === 'string' && rule.help.markdown.length > 0));
     check(rule.id + ' has security-severity', typeof props['security-severity'] === 'string' && /^\d+(\.\d+)?$/.test(props['security-severity']),
@@ -58,6 +66,23 @@ function runCli(args, opts = {}) {
     check(rule.id + ' has tags', Array.isArray(props.tags) && props.tags.length > 0, JSON.stringify(props.tags));
     check(rule.id + ' has precision high', props.precision === 'high', props.precision);
   }
+
+  const fallbackDoc = buildSarif({
+    detector: 'say',
+    root: ROOT,
+    findings: [
+      { id: 'p1', rule: 'promise', file: 'privacy.html', line: 4, label: 'Extracted promise' },
+    ],
+  }, { version: '0.3.0', baseDir: ROOT });
+  const fallbackRule = (fallbackDoc.runs[0].tool.driver.rules || [])[0] || {};
+  const fallbackFragment = typeof fallbackRule.helpUri === 'string' ? (fallbackRule.helpUri.split('#')[1] || '') : '';
+  check('fallback said-vs-done/promise helpUri ends with #<anchor>',
+    fallbackRule.id === 'said-vs-done/promise' && /#[A-Za-z0-9._-]+$/.test(fallbackRule.helpUri || ''),
+    fallbackRule.helpUri);
+  check('fallback said-vs-done/promise helpUri anchor exists in docs/reference.md',
+    fallbackFragment.length > 0
+      && (reference.includes('id="' + fallbackFragment + '"') || reference.includes("id='" + fallbackFragment + "'")),
+    fallbackFragment || fallbackRule.helpUri);
 
   const byId = Object.fromEntries(rules.map((r) => [r.id, r]));
   const noWitnessScore = Number(byId['said-vs-done/no-witness'] && byId['said-vs-done/no-witness'].properties
@@ -155,6 +180,27 @@ function runCli(args, opts = {}) {
     check('step summary escapes asterisks in table cells', /\\\*star\\\*/.test(escaped), escaped);
     check('step summary escapes underscores in table cells', /\\_under\\_/.test(escaped), escaped);
     check('step summary escapes square brackets in table cells', /\\\[link\\\]/.test(escaped), escaped);
+
+    const slashy = {
+      runs: [{
+        results: [{
+          ruleId: 'said-vs-done/no-witness',
+          level: 'error',
+          message: { text: 'path\\to\\file and \\*literal*' },
+          locations: [{
+            physicalLocation: {
+              artifactLocation: { uri: 'docs/slash.html' },
+              region: { startLine: 2 },
+            },
+          }],
+        }],
+      }],
+    };
+    const slashMd = github.formatStepSummary(slashy);
+    check('step summary escapes a literal backslash in table cells',
+      slashMd.includes('path\\\\to\\\\file'), slashMd);
+    check('step summary escapes \\*literal* after doubling the leading backslash',
+      slashMd.includes('\\\\\\*literal\\*'), slashMd);
 
     const many = {
       runs: [{
@@ -293,8 +339,8 @@ function runCli(args, opts = {}) {
   check('action.yml declares upload-sarif input', /upload-sarif:/.test(action));
   check('action.yml upload-sarif default false', /upload-sarif:[\s\S]*?default:\s*'false'/.test(action));
   check('action.yml pins upload-sarif to the required SHA',
-    /github\/codeql-action\/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea/.test(action));
-  check('action.yml documents upload-sarif v4.39.4', /v4\.39\.4/.test(action));
+    /github\/codeql-action\/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c/.test(action));
+  check('action.yml documents upload-sarif v4.39.7', /v4\.39\.7/.test(action));
   check('action.yml removes a pre-existing SARIF file before the scan',
     /rm -f -- "\$INPUT_SARIF_FILE"/.test(action));
   check('action.yml uploads SARIF after findings only when a fresh report is ready',
@@ -506,6 +552,61 @@ function runCli(args, opts = {}) {
       check('successful findings scan records sarif_ready=true',
         readyStep.status === 0 && /sarif_ready=true/.test(readyOutputs),
         'exit ' + readyStep.status + ' ' + readyOutputs);
+      const namedCountMatch = /^findings_count=(\d+)$/m.exec(readyOutputs);
+      const namedCount = namedCountMatch ? namedCountMatch[1] : '';
+
+      const emptySarifDir = fs.mkdtempSync(path.join(os.tmpdir(), 'svd-cli-empty-sarif-'));
+      try {
+        fs.mkdirSync(path.join(emptySarifDir, 'site'));
+        fs.mkdirSync(path.join(emptySarifDir, 'app'));
+        fs.writeFileSync(path.join(emptySarifDir, 'site', 'privacy.html'), '<p>We encrypt your files.</p>\n');
+        fs.writeFileSync(path.join(emptySarifDir, 'app', 'vault.js'),
+          "import crypto from 'crypto'; export const id = () => crypto.randomUUID();\n");
+        const emptyOutput = path.join(emptySarifDir, 'github-output');
+        const emptySummary = path.join(emptySarifDir, 'step-summary.md');
+        fs.writeFileSync(emptyOutput, '');
+        fs.writeFileSync(emptySummary, '');
+        const emptyStep = spawnSync('bash', ['-c', script], {
+          cwd: emptySarifDir,
+          encoding: 'utf8',
+          timeout: 30000,
+          env: {
+            ...process.env,
+            INPUT_COMMAND: 'done',
+            INPUT_PATH: path.join(emptySarifDir, 'site'),
+            INPUT_CODE: path.join(emptySarifDir, 'app'),
+            INPUT_FORMAT: 'sarif',
+            INPUT_SARIF_FILE: '',
+            INPUT_FAIL_ON_FINDINGS: 'false',
+            INPUT_ANNOTATIONS: 'true',
+            INPUT_UPLOAD_SARIF: 'true',
+            GITHUB_OUTPUT: emptyOutput,
+            GITHUB_STEP_SUMMARY: emptySummary,
+            GITHUB_ACTION_PATH: ROOT,
+            RUNNER_TEMP: emptySarifDir,
+          },
+        });
+        const emptyOutputs = fs.readFileSync(emptyOutput, 'utf8');
+        const emptyMd = fs.readFileSync(emptySummary, 'utf8');
+        const emptyCombined = (emptyStep.stdout || '') + (emptyStep.stderr || '') + emptyMd;
+        check('empty sarif-file reports the same findings_count as a named file',
+          namedCount !== '' && namedCount !== '0'
+            && new RegExp('^findings_count=' + namedCount + '$', 'm').test(emptyOutputs),
+          'named ' + namedCount + ' empty ' + emptyOutputs);
+        check('empty sarif-file prints no scan failed text',
+          !/scan failed|SARIF report is not available|No fresh SARIF report is available/i.test(emptyCombined),
+          emptyCombined.slice(0, 240));
+        check('empty sarif-file writes a Markdown summary table',
+          /\|\s*Rule\s*\|/.test(emptyMd) && emptyMd.includes('said-vs-done/no-witness'), emptyMd);
+        check('empty sarif-file keeps sarif_ready=false so upload stays gated',
+          /sarif_ready=false/.test(emptyOutputs), emptyOutputs);
+        const leftoverTemps = fs.readdirSync(emptySarifDir).filter((name) =>
+          /^said-vs-done-(sarif|output|snap)\./.test(name));
+        check('empty sarif-file removes the temporary SARIF file',
+          leftoverTemps.length === 0, leftoverTemps.join(', '));
+      } finally {
+        fs.rmSync(emptySarifDir, { recursive: true, force: true });
+      }
 
       const incompleteDir = fs.mkdtempSync(path.join(os.tmpdir(), 'svd-cli-incomplete-'));
       try {
@@ -736,7 +837,8 @@ function runCli(args, opts = {}) {
       && !/command:\s*done/.test(primaryYaml),
     primaryYaml.trim().slice(0, 120));
   check('README workflow uses permissions: {}', /permissions:\s*\{\}/.test(readme));
-  check('README workflow uses checkout v6', /actions\/checkout@v6/.test(readme));
+  check('README workflow pins checkout to the required SHA',
+    /actions\/checkout@d23441a48e516b6c34aea4fa41551a30e30af803/.test(readme));
   check('README workflow sets persist-credentials false', /persist-credentials:\s*false/.test(readme));
   check('README workflow runs on ubuntu-24.04', /runs-on:\s*ubuntu-24\.04/.test(readme));
   check('README keeps details folding for secondary workflows', /<details>/.test(readme));

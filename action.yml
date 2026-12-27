@@ -69,7 +69,13 @@ runs:
         OUT_FILE="$(mktemp "${RUNNER_TEMP:-/tmp}/said-vs-done-output.XXXXXX")"
         SNAP_FILE="$(mktemp "${RUNNER_TEMP:-/tmp}/said-vs-done-snap.XXXXXX")"
         rm -f "$SNAP_FILE"
-        trap 'rm -f "$OUT_FILE" "$SNAP_FILE"' EXIT
+        TEMP_SARIF=""
+        SARIF_PATH="$INPUT_SARIF_FILE"
+        if [ -z "$INPUT_SARIF_FILE" ]; then
+          TEMP_SARIF="$(mktemp "${RUNNER_TEMP:-/tmp}/said-vs-done-sarif.XXXXXX")"
+          SARIF_PATH="$TEMP_SARIF"
+        fi
+        trap 'rm -f "$OUT_FILE" "$SNAP_FILE" "$TEMP_SARIF"' EXIT
 
         INPUT_FORMAT="$(printf '%s' "$INPUT_FORMAT" | tr '[:upper:]' '[:lower:]')"
 
@@ -81,6 +87,9 @@ runs:
         if [ -n "$INPUT_SARIF_FILE" ]; then
           rm -f -- "$INPUT_SARIF_FILE"
           ARGS+=("--sarif" "$INPUT_SARIF_FILE")
+        elif [ -n "$SARIF_PATH" ]; then
+          rm -f -- "$SARIF_PATH"
+          ARGS+=("--sarif" "$SARIF_PATH")
         fi
 
         node "$GITHUB_ACTION_PATH/bin/said-vs-done.mjs" "${ARGS[@]}" > "$OUT_FILE"
@@ -89,6 +98,11 @@ runs:
         SARIF_READY=false
         if [ -n "$INPUT_SARIF_FILE" ] && [ -f "$INPUT_SARIF_FILE" ]; then
           SARIF_READY=true
+        fi
+
+        REPORT_READY=false
+        if [ -n "$SARIF_PATH" ] && [ -f "$SARIF_PATH" ]; then
+          REPORT_READY=true
         fi
 
         UNREAD=0
@@ -107,19 +121,19 @@ runs:
         fi
 
         FINDINGS_COUNT=0
-        if [ "$SARIF_READY" = "true" ]; then
+        if [ "$REPORT_READY" = "true" ]; then
           if [ "$INPUT_FORMAT" = "sarif" ]; then
-            node "$GITHUB_ACTION_PATH/src/github.mjs" summary "$INPUT_SARIF_FILE" "$SUMMARY_FLAG"
+            node "$GITHUB_ACTION_PATH/src/github.mjs" summary "$SARIF_PATH" "$SUMMARY_FLAG"
           else
             cat "$OUT_FILE"
           fi
 
           if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-            node "$GITHUB_ACTION_PATH/src/github.mjs" markdown "$INPUT_SARIF_FILE" "$SUMMARY_FLAG" >> "$GITHUB_STEP_SUMMARY"
+            node "$GITHUB_ACTION_PATH/src/github.mjs" markdown "$SARIF_PATH" "$SUMMARY_FLAG" >> "$GITHUB_STEP_SUMMARY"
           fi
 
           if [ "$INPUT_ANNOTATIONS" = "true" ] && [ "$INPUT_FORMAT" != "github" ] && [ "$INPUT_FORMAT" != "json" ]; then
-            node "$GITHUB_ACTION_PATH/src/github.mjs" annotations "$INPUT_SARIF_FILE"
+            node "$GITHUB_ACTION_PATH/src/github.mjs" annotations "$SARIF_PATH"
           fi
 
           FINDINGS_COUNT=$(node -e "
@@ -134,7 +148,7 @@ runs:
               ? rs.filter(r => r.ruleId !== 'said-vs-done/covered').length
               : rs.filter(r => r.ruleId === 'said-vs-done/no-witness').length;
             console.log(n);
-          " "$INPUT_SARIF_FILE" "$INPUT_COMMAND" 2>/dev/null || echo 0)
+          " "$SARIF_PATH" "$INPUT_COMMAND" 2>/dev/null || echo 0)
         else
           if [ "$INPUT_FORMAT" = "sarif" ]; then
             echo "said-vs-done: scan failed; SARIF report is not available"
@@ -167,7 +181,7 @@ runs:
 
     - name: Upload SARIF
       if: ${{ always() && inputs.upload-sarif == 'true' && steps.scan.outputs.sarif_ready == 'true' }}
-      uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
+      uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
       with:
         sarif_file: ${{ inputs.sarif-file }}
         category: said-vs-done

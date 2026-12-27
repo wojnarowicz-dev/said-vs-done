@@ -6,6 +6,19 @@ All notable changes to this project are documented in this file.
 
 Changes on `main` after 0.3.0. No new version has been released yet.
 
+* An empty `sarif-file` input no longer reports a false scan failure. The Action
+  writes SARIF to a temporary file in `RUNNER_TEMP`, uses that report for the
+  summary, annotations, and `findings_count`, then removes the temporary file.
+  `sarif_ready` stays false, so SARIF upload still requires a named file.
+* Step-summary table cells escape a literal backslash before other Markdown
+  and HTML escapes, so a message containing `\` or `\*literal*` cannot break
+  the table.
+* SARIF `helpUri` values now point at per-rule anchors in `docs/reference.md`
+  (`#rule-no-witness`, `#rule-inspect`, `#rule-elsewhere`, `#rule-covered`,
+  and `#rule-promise`).
+* Workflow Actions are pinned to commit SHAs: `actions/checkout` v6.1.0,
+  `actions/setup-node` v6.5.0, and `github/codeql-action/upload-sarif` v4.39.7.
+
 * GitHub Action step summaries, inline annotations, and optional SHA-pinned SARIF upload.
   The Action no longer prints raw SARIF JSON to the CI log. `--format github`
   emits workflow commands, `--quiet` / `-q` suppresses the text report, and

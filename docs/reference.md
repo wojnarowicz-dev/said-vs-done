@@ -77,10 +77,10 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 22
       - run: npx said-vs-done done . --code .
@@ -257,6 +257,12 @@ that must not exist.
 ---
 
 ## Stage two: four verdicts, not two
+
+<a id="rule-covered"></a>
+<a id="rule-no-witness"></a>
+<a id="rule-elsewhere"></a>
+<a id="rule-inspect"></a>
+<a id="rule-promise"></a>
 
 <!-- svd:claim name=verdicts value=4 -->
 
@@ -592,7 +598,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
       - uses: wojnarowicz-dev/said-vs-done@main
