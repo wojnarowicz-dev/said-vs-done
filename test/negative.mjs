@@ -224,7 +224,7 @@ console.log('\n  review edge cases that must stay closed');
     'package.json': '{\n  "name": "demo",\n  "version": "1.0.0",\n  "browser": "./browser.js"\n}\n',
   }, (dir) => verdictFor(done(dir).json, 'removed this field'));
   check('an article in a heading is not treated as the field name',
-    verdict === 'elsewhere', 'verdict=' + verdict);
+    verdict === 'no-witness', 'verdict=' + verdict);
 }
 
 {
@@ -306,7 +306,39 @@ console.log('\n  review edge cases that must stay closed');
     verdict === 'no-witness', 'verdict=' + verdict);
 }
 
-const total = MUST_NOT.length + MUST.length + 15;
+{
+  const verdict = withTemp({
+    'README.md': 'We have removed the `verbose` option.\n',
+    'cli.js': 'export function parse(argv) {\n  return argv.includes("verbose");\n}\n',
+    'store.js': removalVenue,
+    'package.json': '{\n  "name": "demo",\n  "version": "1.0.0"\n}\n',
+  }, (dir) => verdictFor(done(dir).json, 'removed the verbose option'));
+  check('a removed CLI option is not treated as a missing package.json key',
+    verdict === 'no-witness', 'verdict=' + verdict);
+}
+
+{
+  const verdict = withTemp({
+    'README.md': 'We have removed the --verbose option.\n',
+    'cli.js': 'export function parse(argv) {\n  return argv.includes("--verbose");\n}\n',
+    'store.js': removalVenue,
+    'package.json': '{\n  "name": "demo",\n  "version": "1.0.0"\n}\n',
+  }, (dir) => verdictFor(done(dir).json, 'removed the verbose option'));
+  check('a removed --verbose flag is not sent elsewhere while the flag still exists',
+    verdict === 'no-witness', 'verdict=' + verdict);
+}
+
+{
+  const verdict = withTemp({
+    'README.md': delayReadme,
+    'store.js': delayStore,
+    '.github/workflows/ci.yml': 'name: ci\non: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo delay\n        env:\n          delay: 7\n',
+  }, (dir) => verdictFor(done(dir).json, 'Dependabot delay'));
+  check('a delay in an unrelated workflow file does not cover a Dependabot delay',
+    verdict === 'no-witness', 'verdict=' + verdict);
+}
+
+const total = MUST_NOT.length + MUST.length + 18;
 console.log('\n  ' + (total - failed) + ' passed, ' + failed + ' failed');
 if (failed) {
   console.log('\n  A widening that gains a promise by also gaining one of these is not a gain.');

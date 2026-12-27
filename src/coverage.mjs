@@ -381,22 +381,20 @@ function promiseSourcePath(promise, index) {
 }
 
 const NAME_STOP = /^(the|a|an|this|that|these|those|our|its|their|his|her|my|your)$/i;
-const FIELD_WORD = /\b(field|option|property|key)\b/i;
-
-function backtickedName(text) {
-  const tick = /`([A-Za-z_$][\w$.-]*)`/.exec(String(text || ''));
-  return tick ? tick[1] : null;
-}
+// A CLI OPTION IS NOT A PACKAGE KEY. "option" used to send "removed the
+// verbose option" down the package.json path, which then covered a flag that
+// was still in the code.
+const FIELD_WORD = /\b(field|property|key)\b/i;
 
 function backtickedFieldName(text) {
-  const tick = /`([A-Za-z_$][\w$.-]*)`\s+(?:field|option|property|key)\b/i.exec(String(text || ''));
+  const tick = /`([A-Za-z_$][\w$.-]*)`\s+(?:field|property|key)\b/i.exec(String(text || ''));
   return tick ? tick[1] : null;
 }
 
 function nameFromHeading(line) {
-  const tick = backtickedName(line);
+  const tick = backtickedFieldName(line);
   if (tick) return tick;
-  const re = /\b([A-Za-z_$][\w$.-]*)\s+(?:field|option|property|key)\b/ig;
+  const re = /\b([A-Za-z_$][\w$.-]*)\s+(?:field|property|key)\b/ig;
   let m;
   while ((m = re.exec(line)) !== null) {
     if (!NAME_STOP.test(m[1])) return m[1];
@@ -434,7 +432,9 @@ function nearestHeading(lines, lineNo) {
 // from the sentence, so the source paragraph is read as well.
 function removedName(promise, index) {
   const sentence = String(promise.sentence || '');
-  const inSentence = backtickedFieldName(sentence) || backtickedName(sentence);
+  // THE NAME HAS TO SIT NEXT TO field, property, OR key. The first backtick
+  // in the sentence is often an unrelated span such as `docs`.
+  const inSentence = backtickedFieldName(sentence);
   if (inSentence) return inSentence;
 
   const lines = sourceLines(promise, index);
@@ -515,24 +515,36 @@ function stillPresent(index, promise) {
 
 // YAML IS NOT IN THE CODE INDEX, and a Dependabot cooldown lives there.
 // "We keep the 7 day Dependabot delay" is a storage promise whose number is
-// the delay; `default-days: 7` is the witness, even though no .js file holds it.
-// THE NUMBER HAS TO BE THE SETTING'S VALUE. A nearby `7` on an unrelated key
-// does not keep a seven-day delay.
+// the delay; `default-days: 7` inside the cooldown block of
+// `.github/dependabot.yml` is the witness. A `delay: 7` in a workflow file
+// is not that setting.
 function delayWitness(index, numbers) {
   if (!numbers.length) return null;
-  const valueRe = /\b(?:cooldown|default-days|delay)\b\s*[:=]\s*['"]?(\d+)/i;
+  const dependabot = /(^|\/)\.github\/dependabot\.ya?ml$/i;
+  const valueRe = /\b(?:default-days|cooldown)\b\s*:\s*['"]?(\d+)/i;
   for (const r of index.roots || []) {
     const files = [];
-    walkRoot(r.root, (p, base) => {
-      if (/\.ya?ml$/i.test(base)) files.push(p);
+    walkRoot(r.root, (p) => {
+      const rel = path.relative(r.root, p).replace(/\\/g, '/');
+      if (dependabot.test(rel)) files.push(p);
     });
     for (const f of files) {
+      const relPath = path.relative(r.root, f).replace(/\\/g, '/');
       let src;
       try { src = fs.readFileSync(f, 'utf8'); } catch { continue; }
       const lines = src.split(/\r?\n/);
-      const rel = r.label + '/' + path.relative(r.root, f).replace(/\\/g, '/');
+      const rel = r.label + '/' + relPath;
+      let blockIndent = null;
       for (let i = 0; i < lines.length; i++) {
-        if (/^\s*(#|\/\/)/.test(lines[i])) continue;
+        if (/^\s*(#|\/\/)/.test(lines[i]) || lines[i].trim() === '') continue;
+        const indent = (lines[i].match(/^\s*/) || [''])[0].length;
+        if (blockIndent != null && indent <= blockIndent) blockIndent = null;
+        const start = /^(\s*)cooldown\s*:/i.exec(lines[i]);
+        if (start) {
+          blockIndent = start[1].length;
+          continue;
+        }
+        if (blockIndent == null) continue;
         const m = valueRe.exec(lines[i]);
         if (!m || !numbers.includes(m[1])) continue;
         return { file: rel, line: i + 1, text: lines[i].trim().slice(0, 160) };
@@ -572,9 +584,15 @@ export function judge(promise, index) {
   if (hits.witness.length === 0) {
     // A COMPLETED REMOVAL LEAVES NO LINE THAT PERFORMS IT. "we have removed
     // this field" is kept when the named field is gone from package.json, and
-    // reported when it is still there. If the name or a manifest cannot be
-    // found, the honest verdict is elsewhere.
+    // reported when it is still there. A missing name is not proof the field
+    // lives somewhere else: the ordinary no-witness path still reports it.
+    // An unreadable manifest stays elsewhere, because the key might still be
+    // in the file that could not be checked.
     if (promise.area === 'deletion' && /^we-did$|^i-did$/.test(promise.form || '') && aboutPackageField(promise, index)) {
+      const name = removedName(promise, index);
+      if (name == null) {
+        return { verdict: 'no-witness', why: 'venueButNothingDoesIt', evidence: hits.venue.slice(0, 4), numbers: [], caveat: caveat(index), searched: index.roots.map(r => r.label) };
+      }
       const left = stillPresent(index, promise);
       if (left == null) {
         return { verdict: 'elsewhere', why: 'completedRemovalNotCheckable', evidence: [], numbers: [] };
