@@ -8,13 +8,20 @@
   "bin": {
     "said-vs-done": "bin/said-vs-done.mjs"
   },
+  "exports": {
+    ".": "./bin/said-vs-done.mjs",
+    "./sarif": "./src/sarif.mjs",
+    "./github": "./src/github.mjs",
+    "./package.json": "./package.json"
+  },
   "files": [
     "bin",
     "src",
     "README.md",
     "CHANGELOG.md",
     "LICENSE",
-    "docs"
+    "docs",
+    "action.yml"
   ],
   "repository": {
     "type": "git",
@@ -43,6 +50,7 @@
     "readme": "node test/readme.mjs",
     "test": "node test/all.mjs",
     "sarif": "node test/sarif.mjs",
+    "cli": "node test/cli.mjs",
     "mcp": "node test/mcp.mjs"
   },
   "keywords": [

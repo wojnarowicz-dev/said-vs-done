@@ -13,18 +13,20 @@ on:
   release:
     types: [published]
 
-permissions:
-  contents: read
-  id-token: write
+permissions: {}
 
 jobs:
   publish:
     # npm 11+ refuses a prerelease publish that has no --tag.
     if: ${{ !github.event.release.prerelease }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
+          persist-credentials: false
           ref: ${{ github.event.release.tag_name }}
 
       # No registry-url. With Trusted Publishing there is no NODE_AUTH_TOKEN,

@@ -70,11 +70,16 @@ a new promise has no witness.
 ```yaml
 name: said-vs-done
 on: [push, pull_request]
+permissions: {}
 jobs:
   promises:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v5
         with:
           node-version: 22
@@ -180,6 +185,9 @@ not in the package; against your own project, point them at its directories.
 
 `--lang pl` switches every message to Polish. `--json <file>` writes a run
 snapshot; run against the same file again and only what is **new** is shown.
+`--quiet` (`-q`) suppresses the text report and keeps the exit code.
+`--format github` prints GitHub workflow annotations. `--format sarif` prints
+SARIF 2.1.0.
 
 ---
 
@@ -367,7 +375,7 @@ line exists and still says what the citation claims.
 
 ## Testing
 
-The thirteen layers, the known answers, the README gate and what CI can check
+The fourteen layers, the known answers, the README gate and what CI can check
 are in [testing.md](testing.md).
 
 ---
@@ -577,35 +585,31 @@ Verify documentation promises against code on every pull request and upload SARI
 ```yaml
 name: Promise Drift Audit
 on: [pull_request]
-
-permissions:
-  contents: read
-  security-events: write
-
+permissions: {}
 jobs:
   said-vs-done:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - uses: wojnarowicz-dev/said-vs-done@main
-        with:
-          command: done
-          path: docs
-          code: src
-          format: sarif
-          sarif-file: said-vs-done.sarif
-          fail-on-findings: true
-      - uses: github/codeql-action/upload-sarif@v4
-        if: always()
-        with:
-          sarif_file: said-vs-done.sarif
-          category: said-vs-done
 ```
+
+The action writes a Markdown step summary and emits inline annotations by default. Set `upload-sarif: true` and grant `security-events: write` to upload SARIF 2.1.0 to code scanning.
 
 Generate SARIF 2.1.0 locally:
 
 ```bash
 npx said-vs-done done ./examples/hook --code ./examples/hook --format sarif
+```
+
+Print GitHub workflow annotations locally:
+
+```bash
+npx said-vs-done done ./examples/hook --code ./examples/hook --format github
 ```
 
 ## MCP Server (Claude Code / Cursor)

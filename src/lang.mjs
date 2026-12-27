@@ -203,6 +203,7 @@ const S = {
   'helpFormatSec': { en: 'OUTPUT & INTEGRATIONS', pl: 'WYJSCIE I INTEGRACJE' },
   'helpFormatOpt': { en: 'output format on standard output (default: text)', pl: 'wybor postaci wyjscia (domyslnie postac tekstowa)' },
   'helpSarifOpt': { en: 'write SARIF 2.1.0 report to file', pl: 'zapisz raport SARIF 2.1.0 do pliku' },
+  'helpQuietOpt': { en: 'suppress the text report; keep exit codes and machine-readable output', pl: 'wycisz raport tekstowy; kody wyjscia i wyjscie maszynowe zostaja' },
   'helpMcpOpt': { en: 'start MCP server over standard streams', pl: 'uruchom serwer na standardowych strumieniach' },
 };
 

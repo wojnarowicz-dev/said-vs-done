@@ -77,32 +77,46 @@ npx said-vs-done done examples/hook --code examples/hook --only no-witness
 ```yaml
 name: Promise Drift Audit
 on: [pull_request]
-
-permissions:
-  contents: read
-  security-events: write
-
+permissions: {}
 jobs:
   said-vs-done:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - uses: wojnarowicz-dev/said-vs-done@main
-        with:
-          command: done
-          path: docs
-          code: src
-          format: sarif
-          sarif-file: said-vs-done.sarif
-          fail-on-findings: true
-      - uses: github/codeql-action/upload-sarif@v4
-        if: always()
-        with:
-          sarif_file: said-vs-done.sarif
-          category: said-vs-done
 ```
 
-A minimal job can also run `npx said-vs-done done . --code .`. Exit 1 fails the job when a new promise has no witness.
+The default job writes a Markdown step summary and emits inline pull request annotations. Private repositories without GitHub Advanced Security still get those annotations.
+
+<details>
+<summary>Upload SARIF to code scanning</summary>
+
+```yaml
+name: Promise Drift Audit
+on: [pull_request]
+permissions: {}
+jobs:
+  said-vs-done:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: wojnarowicz-dev/said-vs-done@main
+        with:
+          upload-sarif: 'true'
+```
+
+</details>
+
+A minimal job can also run `npx said-vs-done done . --code .`. Exit 1 fails the job when a new promise has no witness. `--quiet` suppresses the text report and keeps the exit code.
 
 ## MCP
 

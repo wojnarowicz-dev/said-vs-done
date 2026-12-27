@@ -16,28 +16,45 @@ const LEVEL_BY_RULE = {
   elsewhere: 'note',
 };
 
+const HELP_URI = INFO_URI + '/blob/main/docs/reference.md';
+
 const DESC_BY_RULE = {
   'no-witness': {
     name: 'PromiseWithoutWitness',
     short: 'User-facing promise has no supporting witness in the scanned code.',
     full: 'A concrete promise found in user-facing documentation, UI, or legal copy has no matching implementation witness in the scanned repositories.',
+    securitySeverity: '7.5',
+    tags: ['security', 'compliance', 'documentation-drift', 'promise'],
   },
   inspect: {
     name: 'PromiseNeedsInspection',
     short: 'User-facing promise has partial evidence and requires manual verification.',
     full: 'A promise found in user-facing copy matched an area in code, but specific numbers or guarantees could not be verified mechanically.',
+    securitySeverity: '4.0',
+    tags: ['security', 'compliance', 'manual-review', 'promise'],
   },
   covered: {
     name: 'PromiseCovered',
     short: 'User-facing promise is backed by a witness in code.',
     full: 'A promise found in user-facing copy has a matching implementation witness in the scanned code.',
+    securitySeverity: '0.0',
+    tags: ['compliance', 'promise'],
   },
   elsewhere: {
     name: 'PromiseElsewhere',
     short: 'User-facing promise falls outside the scanned repository scope.',
     full: 'A promise found in user-facing copy refers to a system or policy outside the scanned code roots.',
+    securitySeverity: '1.0',
+    tags: ['compliance', 'scope', 'promise'],
   },
 };
+
+function ruleHelp(desc) {
+  return {
+    text: desc.full,
+    markdown: '**' + desc.name + '.** ' + desc.full,
+  };
+}
 
 function fingerprintOf(ruleId, file, line, anchor) {
   return crypto.createHash('sha256')
@@ -83,6 +100,8 @@ export function buildSarif(snapshot = {}, opts = {}) {
         name: rawRule.replace(/[^a-zA-Z0-9_]/g, '_'),
         short: 'Promise extracted by said-vs-done (' + rawRule + ').',
         full: 'User-facing promise or compliance claim reported by said-vs-done under category ' + rawRule + '.',
+        securitySeverity: '3.0',
+        tags: ['compliance', 'promise'],
       };
       ruleIndexById.set(ruleId, usedRules.length);
       usedRules.push({ id: ruleId, level, ...desc });
@@ -124,7 +143,14 @@ export function buildSarif(snapshot = {}, opts = {}) {
             name: r.name,
             shortDescription: { text: r.short },
             fullDescription: { text: r.full },
+            helpUri: HELP_URI,
+            help: ruleHelp(r),
             defaultConfiguration: { level: r.level },
+            properties: {
+              'security-severity': r.securitySeverity,
+              tags: r.tags,
+              precision: 'high',
+            },
           })),
         },
       },

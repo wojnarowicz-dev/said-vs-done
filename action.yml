@@ -18,7 +18,7 @@ inputs:
     required: false
     default: '.'
   format:
-    description: 'Output format: sarif, json, or text'
+    description: 'Output format: sarif, json, github, or text'
     required: false
     default: 'sarif'
   sarif-file:
@@ -29,6 +29,14 @@ inputs:
     description: 'Fail the workflow step when unbacked promises are found (true or false)'
     required: false
     default: 'true'
+  annotations:
+    description: 'Emit GitHub workflow annotations for each finding (true or false)'
+    required: false
+    default: 'true'
+  upload-sarif:
+    description: 'Upload the SARIF report to GitHub code scanning (true or false)'
+    required: false
+    default: 'false'
 
 outputs:
   findings-count:
@@ -51,6 +59,8 @@ runs:
         INPUT_FORMAT: ${{ inputs.format }}
         INPUT_SARIF_FILE: ${{ inputs.sarif-file }}
         INPUT_FAIL_ON_FINDINGS: ${{ inputs.fail-on-findings }}
+        INPUT_ANNOTATIONS: ${{ inputs.annotations }}
+        INPUT_UPLOAD_SARIF: ${{ inputs.upload-sarif }}
       run: |
         set +e
         OUT_FILE="$(mktemp "${RUNNER_TEMP:-/tmp}/said-vs-done-output.XXXXXX")"
@@ -65,9 +75,26 @@ runs:
           ARGS+=("--sarif" "$INPUT_SARIF_FILE")
         fi
 
-        node "${{ github.action_path }}/bin/said-vs-done.mjs" "${ARGS[@]}" > "$OUT_FILE"
+        node "$GITHUB_ACTION_PATH/bin/said-vs-done.mjs" "${ARGS[@]}" > "$OUT_FILE"
         EXIT_CODE=$?
-        cat "$OUT_FILE"
+
+        if [ "$INPUT_FORMAT" = "sarif" ]; then
+          if [ -f "$INPUT_SARIF_FILE" ]; then
+            node "$GITHUB_ACTION_PATH/src/github.mjs" summary "$INPUT_SARIF_FILE"
+          else
+            echo "said-vs-done: SARIF report was not written"
+          fi
+        else
+          cat "$OUT_FILE"
+        fi
+
+        if [ -n "${GITHUB_STEP_SUMMARY:-}" ] && [ -f "$INPUT_SARIF_FILE" ]; then
+          node "$GITHUB_ACTION_PATH/src/github.mjs" markdown "$INPUT_SARIF_FILE" >> "$GITHUB_STEP_SUMMARY"
+        fi
+
+        if [ "$INPUT_ANNOTATIONS" = "true" ] && [ "$INPUT_FORMAT" != "github" ] && [ -f "$INPUT_SARIF_FILE" ]; then
+          node "$GITHUB_ACTION_PATH/src/github.mjs" annotations "$INPUT_SARIF_FILE"
+        fi
 
         FINDINGS_COUNT=0
         if [ -f "$INPUT_SARIF_FILE" ]; then
@@ -98,3 +125,10 @@ runs:
           exit "$EXIT_CODE"
         fi
         exit 0
+
+    - name: Upload SARIF
+      if: ${{ inputs.upload-sarif == 'true' }}
+      uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
+      with:
+        sarif_file: ${{ inputs.sarif-file }}
+        category: said-vs-done

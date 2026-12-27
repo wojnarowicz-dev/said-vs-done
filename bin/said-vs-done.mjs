@@ -52,7 +52,9 @@ const COMMANDS = {
 const { help } = await import(new URL('./usage.mjs', import.meta.url).href);
 const usage = (code = 0) => help(COMMANDS, code);
 
-const [cmd, ...rest] = process.argv.slice(2);
+const [cmd, ...rawRest] = process.argv.slice(2);
+const quiet = rawRest.includes('--quiet') || rawRest.includes('-q');
+const rest = rawRest.filter((a) => a !== '--quiet' && a !== '-q');
 
 if (cmd === '--mcp' || cmd === 'mcp') {
   const { startMcpServer } = await import(mod('mcp.mjs'));
@@ -91,6 +93,7 @@ if (cmd === 'diff') {
     console.error(t('diffNeedsTwo'));
     process.exit(2);
   }
+  if (quiet) console.log = () => {};
   const d = printDiff(readSnapshot(files[0]), readSnapshot(files[1]),
     { showUnchanged: rest.includes('--all') });
   process.exit(d.added.length ? 1 : 0);
@@ -114,12 +117,12 @@ if (cmd === 'diff') {
 
 const format = String(valueOf(rest, 'format', 'text')).toLowerCase();
 const sarifFile = valueOf(rest, 'sarif');
-if (format !== 'text' && format !== 'json' && format !== 'sarif') {
-  console.error(t('unknownFormat', format, 'text, json, sarif'));
+if (format !== 'text' && format !== 'json' && format !== 'sarif' && format !== 'github') {
+  console.error(t('unknownFormat', format, 'text, json, sarif, github'));
   process.exit(2);
 }
 
-if (format === 'sarif' || format === 'json' || sarifFile) {
+if (format === 'sarif' || format === 'json' || format === 'github' || sarifFile) {
   const { buildSarif } = await import(mod('sarif.mjs'));
   const cleaned = [];
   let userJson = null;
@@ -236,7 +239,7 @@ if (format === 'sarif' || format === 'json' || sarifFile) {
     if (!writeSnapshot(userJson, snapData)) userJsonFailed = true;
   }
 
-  const sarifDoc = (format === 'sarif' || sarifFile) ? buildSarif(snapData, { baseDir: process.cwd() }) : null;
+  const sarifDoc = (format === 'sarif' || format === 'github' || sarifFile) ? buildSarif(snapData, { baseDir: process.cwd() }) : null;
   if (sarifFile && sarifDoc) {
     try {
       fs.mkdirSync(path.dirname(path.resolve(sarifFile)), { recursive: true });
@@ -249,6 +252,10 @@ if (format === 'sarif' || format === 'json' || sarifFile) {
   let out = '';
   if (format === 'sarif' && sarifDoc) {
     out = JSON.stringify(sarifDoc, null, 2) + '\n';
+    if (child.status === 2 && child.stdout) process.stderr.write(child.stdout);
+  } else if (format === 'github' && sarifDoc) {
+    const { formatGithub } = await import(mod('github.mjs'));
+    out = formatGithub(sarifDoc);
     if (child.status === 2 && child.stdout) process.stderr.write(child.stdout);
   } else if (format === 'json') {
     out = JSON.stringify(snapData, null, 2) + '\n';
@@ -265,5 +272,6 @@ if (format === 'sarif' || format === 'json' || sarifFile) {
   await new Promise(() => {});
 }
 
+if (quiet) console.log = () => {};
 process.argv = [process.argv[0], path.join(SRC, COMMANDS[cmd].module), ...rest];
 await import(mod(COMMANDS[cmd].module));
