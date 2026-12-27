@@ -368,7 +368,17 @@ console.log('\n  review edge cases that must stay closed');
     verdict === 'covered', 'verdict=' + verdict);
 }
 
-const total = MUST_NOT.length + MUST.length + 21;
+{
+  const verdict = withTemp({
+    'README.md': '## Notes about `cache`\n\nwe have removed this field.\n',
+    'store.js': removalVenue,
+    'package.json': '{\n  "name": "demo",\n  "version": "1.0.0",\n  "browser": "./browser.js"\n}\n',
+  }, (dir) => verdictFor(done(dir).json, 'removed this field'));
+  check('an unrelated heading backtick is not treated as the removed field',
+    verdict === 'no-witness', 'verdict=' + verdict);
+}
+
+const total = MUST_NOT.length + MUST.length + 22;
 console.log('\n  ' + (total - failed) + ' passed, ' + failed + ' failed');
 if (failed) {
   console.log('\n  A widening that gains a promise by also gaining one of these is not a gain.');

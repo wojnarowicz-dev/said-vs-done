@@ -396,9 +396,15 @@ function soleBacktickedName(text) {
   return ticks.length === 1 ? ticks[0] : null;
 }
 
+function headingCanNameField(plain) {
+  // A LONE BACKTICK IS THE FIELD only when the heading is about a removal
+  // or about a field. "## Notes about `cache`" is neither.
+  return FIELD_WORD.test(plain) || /\b(removed|dropped|deleted)\b/i.test(plain);
+}
+
 function nameFromHeading(line) {
   const plain = String(line || '').replace(/[*_]/g, '');
-  const tick = backtickedFieldName(plain) || soleBacktickedName(plain);
+  const tick = backtickedFieldName(plain) || (headingCanNameField(plain) ? soleBacktickedName(plain) : null);
   if (tick) return tick;
   const re = /\b([A-Za-z_$][\w$.-]*)\s+(?:field|property|key)\b/ig;
   let m;
