@@ -1,5 +1,5 @@
 name: 'said-vs-done — Documentation & Promise Drift Audit'
-description: 'Verify that promises made in user-facing copy, privacy policies, and docs are backed by witnesses in your code.'
+description: 'Flag promises in privacy policies, docs and UI copy that nothing in your code keeps. PR check with SARIF output.'
 branding:
   icon: 'check-circle'
   color: 'orange'
