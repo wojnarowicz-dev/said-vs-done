@@ -35,8 +35,20 @@ function commandFor(level) {
   return 'warning';
 }
 
+const STEP_SUMMARY_ROW_CAP = 50;
+
 function markdownCell(value) {
-  return String(value ?? '').replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/`/g, '\\`')
+    .replace(/\|/g, '\\|')
+    .replace(/\*/g, '\\*')
+    .replace(/_/g, '\\_')
+    .replace(/\[/g, '\\[')
+    .replace(/\]/g, '\\]')
+    .replace(/\r?\n/g, ' ');
 }
 
 export function formatGithub(doc) {
@@ -71,7 +83,8 @@ export function formatStepSummary(doc) {
     return out;
   }
   out += '| Rule | Severity | Location | Message |\n|---|---|---|---|\n';
-  for (const result of results) {
+  const shown = results.slice(0, STEP_SUMMARY_ROW_CAP);
+  for (const result of shown) {
     const { file, line } = locationOf(result);
     const location = file ? file + ':' + line : '';
     out += '| ' + markdownCell(result.ruleId) +
@@ -79,6 +92,9 @@ export function formatStepSummary(doc) {
       ' | ' + markdownCell(location) +
       ' | ' + markdownCell(result.message && result.message.text) +
       ' |\n';
+  }
+  if (results.length > STEP_SUMMARY_ROW_CAP) {
+    out += '\n...and ' + (results.length - STEP_SUMMARY_ROW_CAP) + ' more findings\n';
   }
   return out;
 }

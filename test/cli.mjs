@@ -129,6 +129,73 @@ function runCli(args, opts = {}) {
     check('step summary table has Location column', /\|\s*Location\s*\|/.test(md));
     check('step summary table has Message column', /\|\s*Message\s*\|/.test(md));
     check('step summary table lists the rule id', md.includes('said-vs-done/no-witness'));
+
+    const hostile = {
+      runs: [{
+        results: [{
+          ruleId: 'said-vs-done/no-witness',
+          level: 'error',
+          message: { text: 'Use <script>alert(1)</script> and `code` | pipe *star* _under_ [link](x)' },
+          locations: [{
+            physicalLocation: {
+              artifactLocation: { uri: 'docs/<img src=x>.html' },
+              region: { startLine: 3 },
+            },
+          }],
+        }],
+      }],
+    };
+    const escaped = github.formatStepSummary(hostile);
+    check('step summary HTML-escapes angle brackets in messages',
+      !escaped.includes('<script>') && escaped.includes('&lt;script&gt;'), escaped);
+    check('step summary HTML-escapes angle brackets in locations',
+      !escaped.includes('<img') && escaped.includes('&lt;img'), escaped);
+    check('step summary escapes backticks in table cells', /\\`code\\`/.test(escaped), escaped);
+    check('step summary escapes pipes in table cells', /\\\| pipe/.test(escaped), escaped);
+    check('step summary escapes asterisks in table cells', /\\\*star\\\*/.test(escaped), escaped);
+    check('step summary escapes underscores in table cells', /\\_under\\_/.test(escaped), escaped);
+    check('step summary escapes square brackets in table cells', /\\\[link\\\]/.test(escaped), escaped);
+
+    const many = {
+      runs: [{
+        results: Array.from({ length: 51 }, (_, i) => ({
+          ruleId: 'said-vs-done/no-witness',
+          level: 'error',
+          message: { text: 'finding ' + i },
+          locations: [{
+            physicalLocation: {
+              artifactLocation: { uri: 'f' + i + '.html' },
+              region: { startLine: 1 },
+            },
+          }],
+        })),
+      }],
+    };
+    const capped = github.formatStepSummary(many);
+    const cappedRows = capped.split('\n').filter((line) => /^\| said-vs-done\//.test(line));
+    check('step summary caps the findings table at 50 rows', cappedRows.length === 50, String(cappedRows.length));
+    check('step summary notes overflow after 50 rows', /\.\.\.and 1 more findings/.test(capped), capped.slice(-80));
+    check('step summary omits findings past the 50-row cap', !capped.includes('finding 50'), capped.slice(-120));
+
+    const exact = {
+      runs: [{
+        results: Array.from({ length: 50 }, (_, i) => ({
+          ruleId: 'said-vs-done/inspect',
+          level: 'warning',
+          message: { text: 'row ' + i },
+          locations: [{
+            physicalLocation: {
+              artifactLocation: { uri: 'g' + i + '.html' },
+              region: { startLine: 1 },
+            },
+          }],
+        })),
+      }],
+    };
+    const exactMd = github.formatStepSummary(exact);
+    const exactRows = exactMd.split('\n').filter((line) => /^\| said-vs-done\//.test(line));
+    check('step summary keeps all 50 rows when there is no overflow', exactRows.length === 50, String(exactRows.length));
+    check('step summary omits the overflow note at exactly 50 findings', !/more findings/.test(exactMd), exactMd.slice(-80));
   }
 }
 
@@ -210,8 +277,10 @@ function runCli(args, opts = {}) {
   check('action.yml pins upload-sarif to the required SHA',
     /github\/codeql-action\/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea/.test(action));
   check('action.yml documents upload-sarif v4.39.4', /v4\.39\.4/.test(action));
-  check('action.yml uploads SARIF even when the scan step fails',
-    /if:\s*\$\{\{\s*always\(\)\s*&&\s*inputs\.upload-sarif\s*==\s*'true'\s*\}\}/.test(action));
+  check('action.yml removes a pre-existing SARIF file before the scan',
+    /rm -f -- "\$INPUT_SARIF_FILE"/.test(action));
+  check('action.yml uploads SARIF after findings only when a fresh report is ready',
+    /if:\s*\$\{\{\s*always\(\)\s*&&\s*inputs\.upload-sarif\s*==\s*'true'\s*&&\s*steps\.scan\.outputs\.sarif_ready\s*==\s*'true'\s*\}\}/.test(action));
   check('action.yml lowercases the format input before comparing it',
     /tr '\[:upper:\]' '\[:lower:\]'/.test(action) || /INPUT_FORMAT,,/.test(action));
   check('action.yml does not append annotations onto JSON stdout',
@@ -330,6 +399,95 @@ function runCli(args, opts = {}) {
         jsonOk = true;
       } catch { jsonOk = false; }
       check('action format json keeps stdout valid JSON', jsonOk, (jsonStep.stdout || '').slice(-80));
+
+      const staleDir = fs.mkdtempSync(path.join(os.tmpdir(), 'svd-cli-stale-'));
+      try {
+        const staleSarif = path.join(staleDir, 'stale.sarif');
+        fs.writeFileSync(staleSarif, JSON.stringify({
+          version: '2.1.0',
+          runs: [{
+            tool: { driver: { name: 'said-vs-done', rules: [] } },
+            results: [{
+              ruleId: 'said-vs-done/no-witness',
+              level: 'error',
+              message: { text: 'STALE FINDING FROM PREVIOUS RUN' },
+              locations: [{
+                physicalLocation: {
+                  artifactLocation: { uri: 'stale.html' },
+                  region: { startLine: 1 },
+                },
+              }],
+            }],
+          }],
+        }, null, 2) + '\n');
+        const staleOutput = path.join(staleDir, 'github-output');
+        const staleSummary = path.join(staleDir, 'step-summary.md');
+        fs.writeFileSync(staleOutput, '');
+        fs.writeFileSync(staleSummary, '');
+        const staleStep = spawnSync('bash', ['-c', script], {
+          cwd: staleDir,
+          encoding: 'utf8',
+          timeout: 30000,
+          env: {
+            ...process.env,
+            INPUT_COMMAND: 'done',
+            INPUT_PATH: path.join(staleDir, 'does-not-exist'),
+            INPUT_CODE: staleDir,
+            INPUT_FORMAT: 'sarif',
+            INPUT_SARIF_FILE: 'stale.sarif',
+            INPUT_FAIL_ON_FINDINGS: 'true',
+            INPUT_ANNOTATIONS: 'true',
+            INPUT_UPLOAD_SARIF: 'true',
+            GITHUB_OUTPUT: staleOutput,
+            GITHUB_STEP_SUMMARY: staleSummary,
+            GITHUB_ACTION_PATH: ROOT,
+            RUNNER_TEMP: staleDir,
+          },
+        });
+        const staleOut = (staleStep.stdout || '') + (staleStep.stderr || '');
+        const staleOutputs = fs.readFileSync(staleOutput, 'utf8');
+        const staleMd = fs.readFileSync(staleSummary, 'utf8');
+        check('failed scan with a stale SARIF file exits 2', staleStep.status === 2, 'exit ' + staleStep.status);
+        check('failed scan does not print stale SARIF findings',
+          !/STALE FINDING FROM PREVIOUS RUN/.test(staleOut), staleOut.slice(0, 200));
+        check('failed scan does not emit stale annotations',
+          !/^::error /m.test(staleStep.stdout || ''), (staleStep.stdout || '').trim());
+        check('failed scan records findings_count=0', /findings_count=0/.test(staleOutputs), staleOutputs);
+        check('failed scan records sarif_ready=false', /sarif_ready=false/.test(staleOutputs), staleOutputs);
+        check('failed scan step summary is a failure notice',
+          /fail/i.test(staleMd) && !/0 findings|clean pass|Pass: 0 findings/i.test(staleMd), staleMd);
+        check('failed scan step summary does not list stale findings',
+          !/STALE FINDING FROM PREVIOUS RUN/.test(staleMd), staleMd);
+      } finally {
+        fs.rmSync(staleDir, { recursive: true, force: true });
+      }
+
+      const readyOutput = path.join(tmp, 'github-output-ready');
+      fs.writeFileSync(readyOutput, '');
+      const readyStep = spawnSync('bash', ['-c', script], {
+        cwd: tmp,
+        encoding: 'utf8',
+        timeout: 30000,
+        env: {
+          ...process.env,
+          INPUT_COMMAND: 'done',
+          INPUT_PATH: path.join(tmp, 'site'),
+          INPUT_CODE: path.join(tmp, 'app'),
+          INPUT_FORMAT: 'sarif',
+          INPUT_SARIF_FILE: 'said-vs-done.sarif',
+          INPUT_FAIL_ON_FINDINGS: 'false',
+          INPUT_ANNOTATIONS: 'true',
+          INPUT_UPLOAD_SARIF: 'false',
+          GITHUB_OUTPUT: readyOutput,
+          GITHUB_STEP_SUMMARY: summaryFile,
+          GITHUB_ACTION_PATH: ROOT,
+          RUNNER_TEMP: tmp,
+        },
+      });
+      const readyOutputs = fs.readFileSync(readyOutput, 'utf8');
+      check('successful findings scan records sarif_ready=true',
+        readyStep.status === 0 && /sarif_ready=true/.test(readyOutputs),
+        'exit ' + readyStep.status + ' ' + readyOutputs);
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }

@@ -12,7 +12,10 @@ Changes on `main` after 0.3.0. No new version has been released yet.
   SARIF rules now carry `helpUri`, `help`, and security metadata.
   `--quiet` also covers `--sarif` text runs. The Action lowercases `format`,
   keeps JSON stdout free of workflow commands, and uploads SARIF even when
-  the scan step fails on findings.
+  the scan step fails on findings. A failed scan removes any leftover SARIF
+  file first, reports a failure in the step summary, and does not upload a
+  stale report. Step-summary table cells are escaped, and the table stops
+  at 50 rows.
 * Supply-chain files: `SECURITY.md`, weekly Dependabot updates, and least-privilege
   workflow permissions with `persist-credentials: false` on checkout.
 
