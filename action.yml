@@ -46,7 +46,7 @@ outputs:
     description: 'Path to the generated SARIF 2.1.0 file'
     value: ${{ steps.scan.outputs.sarif_file }}
   sarif-ready:
-    description: 'true when the scan wrote a fresh SARIF report (exit 0 or 1)'
+    description: 'true when this run wrote a fresh SARIF report'
     value: ${{ steps.scan.outputs.sarif_ready }}
 
 runs:
@@ -85,20 +85,25 @@ runs:
         EXIT_CODE=$?
 
         SARIF_READY=false
-        if { [ "$EXIT_CODE" -eq 0 ] || [ "$EXIT_CODE" -eq 1 ]; } && [ -n "$INPUT_SARIF_FILE" ] && [ -f "$INPUT_SARIF_FILE" ]; then
+        if [ -n "$INPUT_SARIF_FILE" ] && [ -f "$INPUT_SARIF_FILE" ]; then
           SARIF_READY=true
+        fi
+
+        SUMMARY_FLAG=""
+        if [ "$EXIT_CODE" -eq 2 ]; then
+          SUMMARY_FLAG="incomplete"
         fi
 
         FINDINGS_COUNT=0
         if [ "$SARIF_READY" = "true" ]; then
           if [ "$INPUT_FORMAT" = "sarif" ]; then
-            node "$GITHUB_ACTION_PATH/src/github.mjs" summary "$INPUT_SARIF_FILE"
+            node "$GITHUB_ACTION_PATH/src/github.mjs" summary "$INPUT_SARIF_FILE" "$SUMMARY_FLAG"
           else
             cat "$OUT_FILE"
           fi
 
           if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-            node "$GITHUB_ACTION_PATH/src/github.mjs" markdown "$INPUT_SARIF_FILE" >> "$GITHUB_STEP_SUMMARY"
+            node "$GITHUB_ACTION_PATH/src/github.mjs" markdown "$INPUT_SARIF_FILE" "$SUMMARY_FLAG" >> "$GITHUB_STEP_SUMMARY"
           fi
 
           if [ "$INPUT_ANNOTATIONS" = "true" ] && [ "$INPUT_FORMAT" != "github" ] && [ "$INPUT_FORMAT" != "json" ]; then

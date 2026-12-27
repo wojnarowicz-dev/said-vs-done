@@ -64,22 +64,30 @@ export function formatGithub(doc) {
   return lines.length ? lines.join('\n') + '\n' : '';
 }
 
-export function formatStdoutSummary(doc) {
+export function formatStdoutSummary(doc, { incomplete = false } = {}) {
   const results = resultsOf(doc);
-  if (!results.length) return 'said-vs-done: 0 findings, pass\n';
+  if (!results.length) {
+    return incomplete
+      ? 'said-vs-done: scan incomplete; some input could not be read\n'
+      : 'said-vs-done: 0 findings, pass\n';
+  }
   const errors = results.filter((r) => r.level === 'error').length;
   const warnings = results.filter((r) => r.level === 'warning').length;
   const notes = results.length - errors - warnings;
   const noun = results.length === 1 ? 'finding' : 'findings';
-  return 'said-vs-done: ' + results.length + ' ' + noun + ' (' +
+  let out = 'said-vs-done: ' + results.length + ' ' + noun + ' (' +
     errors + ' error, ' + warnings + ' warning, ' + notes + ' note)\n';
+  if (incomplete) out += 'said-vs-done: scan incomplete; some input could not be read\n';
+  return out;
 }
 
-export function formatStepSummary(doc) {
+export function formatStepSummary(doc, { incomplete = false } = {}) {
   const results = resultsOf(doc);
   let out = '## said-vs-done\n\n';
   if (!results.length) {
-    out += 'Pass: 0 findings.\n';
+    out += incomplete
+      ? 'Scan incomplete. Some input could not be read.\n'
+      : 'Pass: 0 findings.\n';
     return out;
   }
   out += '| Rule | Severity | Location | Message |\n|---|---|---|---|\n';
@@ -96,6 +104,7 @@ export function formatStepSummary(doc) {
   if (results.length > STEP_SUMMARY_ROW_CAP) {
     out += '\n...and ' + (results.length - STEP_SUMMARY_ROW_CAP) + ' more findings\n';
   }
+  if (incomplete) out += '\nScan incomplete. Some input could not be read.\n';
   return out;
 }
 
@@ -106,13 +115,14 @@ function readSarif(file) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const mode = process.argv[2];
   const file = process.argv[3];
+  const incomplete = process.argv[4] === 'incomplete';
   if (!mode || !file) {
-    console.error('usage: node src/github.mjs <summary|markdown|annotations> <sarif-file>');
+    console.error('usage: node src/github.mjs <summary|markdown|annotations> <sarif-file> [incomplete]');
     process.exit(2);
   }
   const doc = readSarif(file);
-  if (mode === 'summary') process.stdout.write(formatStdoutSummary(doc));
-  else if (mode === 'markdown') process.stdout.write(formatStepSummary(doc));
+  if (mode === 'summary') process.stdout.write(formatStdoutSummary(doc, { incomplete }));
+  else if (mode === 'markdown') process.stdout.write(formatStepSummary(doc, { incomplete }));
   else if (mode === 'annotations') process.stdout.write(formatGithub(doc));
   else {
     console.error('unknown mode: ' + mode);

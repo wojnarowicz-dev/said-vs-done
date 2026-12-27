@@ -488,6 +488,61 @@ function runCli(args, opts = {}) {
       check('successful findings scan records sarif_ready=true',
         readyStep.status === 0 && /sarif_ready=true/.test(readyOutputs),
         'exit ' + readyStep.status + ' ' + readyOutputs);
+
+      const incompleteDir = fs.mkdtempSync(path.join(os.tmpdir(), 'svd-cli-incomplete-'));
+      try {
+        fs.mkdirSync(path.join(incompleteDir, 'site'));
+        fs.mkdirSync(path.join(incompleteDir, 'emptycode'));
+        fs.writeFileSync(path.join(incompleteDir, 'site', 'privacy.html'),
+          '<p>We delete your account within 30 days of your request.</p>\n');
+        const incompleteOutput = path.join(incompleteDir, 'github-output');
+        const incompleteSummary = path.join(incompleteDir, 'step-summary.md');
+        fs.writeFileSync(incompleteOutput, '');
+        fs.writeFileSync(incompleteSummary, '');
+        const incompleteStep = spawnSync('bash', ['-c', script], {
+          cwd: incompleteDir,
+          encoding: 'utf8',
+          timeout: 30000,
+          env: {
+            ...process.env,
+            INPUT_COMMAND: 'done',
+            INPUT_PATH: path.join(incompleteDir, 'site'),
+            INPUT_CODE: path.join(incompleteDir, 'emptycode'),
+            INPUT_FORMAT: 'sarif',
+            INPUT_SARIF_FILE: 'fresh.sarif',
+            INPUT_FAIL_ON_FINDINGS: 'true',
+            INPUT_ANNOTATIONS: 'true',
+            INPUT_UPLOAD_SARIF: 'true',
+            GITHUB_OUTPUT: incompleteOutput,
+            GITHUB_STEP_SUMMARY: incompleteSummary,
+            GITHUB_ACTION_PATH: ROOT,
+            RUNNER_TEMP: incompleteDir,
+          },
+        });
+        const incompleteOutputs = fs.readFileSync(incompleteOutput, 'utf8');
+        const incompleteMd = fs.readFileSync(incompleteSummary, 'utf8');
+        const freshSarif = path.join(incompleteDir, 'fresh.sarif');
+        check('incomplete scan with a fresh SARIF file exits 2', incompleteStep.status === 2,
+          'exit ' + incompleteStep.status);
+        check('incomplete scan writes a fresh SARIF report', fs.existsSync(freshSarif)
+          && JSON.parse(fs.readFileSync(freshSarif, 'utf8')).runs[0].results.length > 0);
+        check('incomplete scan records sarif_ready=true for the fresh report',
+          /sarif_ready=true/.test(incompleteOutputs), incompleteOutputs);
+        check('incomplete scan does not claim the SARIF report is missing',
+          !/SARIF report is not available/.test(incompleteStep.stdout || ''),
+          (incompleteStep.stdout || '').slice(0, 200));
+        check('incomplete scan does not report a clean pass',
+          !/0 findings, pass|Pass: 0 findings/i.test((incompleteStep.stdout || '') + incompleteMd),
+          (incompleteStep.stdout || '') + incompleteMd);
+        check('incomplete scan step summary lists the fresh elsewhere finding',
+          incompleteMd.includes('said-vs-done/elsewhere'), incompleteMd);
+        check('incomplete scan emits an annotation for the fresh finding',
+          /^::notice /m.test(incompleteStep.stdout || ''), (incompleteStep.stdout || '').trim());
+        check('incomplete scan step summary says the scan could not finish reading',
+          /incomplete|could not be read|could not finish/i.test(incompleteMd), incompleteMd);
+      } finally {
+        fs.rmSync(incompleteDir, { recursive: true, force: true });
+      }
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
