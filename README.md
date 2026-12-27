@@ -45,9 +45,13 @@ npx said-vs-done done . --code .
 
 It reads the promises in your docs, pages and UI copy and checks them against your code.
 
-To try the bundled example, clone this repository and run:
+Optional: to try the bundled example in `examples/hook`, clone this repository first. That directory ships with the clone, not with the npm package, and the command above does not need it.
+
+<!-- svd:clone-only reason="examples/hook is in the repository, not in the package" -->
 
 ```bash
+git clone https://github.com/wojnarowicz-dev/said-vs-done.git
+cd said-vs-done
 npx said-vs-done done examples/hook --code examples/hook
 ```
 
