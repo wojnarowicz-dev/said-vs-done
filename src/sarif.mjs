@@ -18,6 +18,20 @@ const LEVEL_BY_RULE = {
 
 const HELP_URI = INFO_URI + '/blob/main/docs/reference.md';
 
+const HELP_ANCHOR_BY_RULE = {
+  'no-witness': 'rule-no-witness',
+  inspect: 'rule-inspect',
+  elsewhere: 'rule-elsewhere',
+  covered: 'rule-covered',
+  promise: 'rule-promise',
+};
+
+function helpUriFor(ruleId) {
+  const raw = String(ruleId || '').replace(/^said-vs-done\//, '');
+  const anchor = HELP_ANCHOR_BY_RULE[raw] || 'rule-promise';
+  return HELP_URI + '#' + anchor;
+}
+
 const DESC_BY_RULE = {
   'no-witness': {
     name: 'PromiseWithoutWitness',
@@ -143,7 +157,7 @@ export function buildSarif(snapshot = {}, opts = {}) {
             name: r.name,
             shortDescription: { text: r.short },
             fullDescription: { text: r.full },
-            helpUri: HELP_URI,
+            helpUri: helpUriFor(r.id),
             help: ruleHelp(r),
             defaultConfiguration: { level: r.level },
             properties: {

@@ -39,6 +39,7 @@ const STEP_SUMMARY_ROW_CAP = 50;
 
 function markdownCell(value) {
   return String(value ?? '')
+    .replace(/\\/g, '\\\\')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
