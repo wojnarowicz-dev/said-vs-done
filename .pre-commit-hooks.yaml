@@ -1,0 +1,7 @@
+- id: said-vs-done
+  name: said-vs-done
+  description: Verify that git diffs match PR descriptions, claims, and checklists.
+  entry: said-vs-done done . --code .
+  language: node
+  pass_filenames: false
+  always_run: true

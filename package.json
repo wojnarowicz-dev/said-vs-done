@@ -55,11 +55,21 @@
     "plugin": "node test/plugin.mjs"
   },
   "keywords": [
+    "cli",
+    "static-analysis",
+    "code-quality",
+    "github-action",
+    "claude-code",
+    "developer-tools",
+    "mit",
+    "pr-review",
+    "git-diff",
+    "verification",
+    "code-review",
     "promises",
     "compliance",
     "privacy-policy",
     "i18n",
-    "static-analysis",
     "documentation-drift",
     "polish",
     "english",
@@ -68,7 +78,6 @@
     "spec-checking",
     "docs-vs-code",
     "traceability",
-    "zero-dependency",
-    "cli"
+    "zero-dependency"
   ]
 }

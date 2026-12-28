@@ -16,36 +16,21 @@
 
 </div>
 
-Reads customer-facing promises and checks whether the code keeps them.
-
-## Requirements
-
-- Node.js 18+
-- Zero runtime dependencies
-- macOS, Linux, and Windows
-
-## Quick start
+said-vs-done checks whether the code keeps the promises in your privacy policy, docs, and UI copy.
 
 ```bash
-# Check promises in this directory against the code
 npx said-vs-done done . --code .
-# Print SARIF 2.1.0 on stdout
-npx said-vs-done done . --code . --format sarif
-# CI: keep the exit code and hide the text report
-npx said-vs-done done . --code . --quiet
-# Print the installed version
-npx said-vs-done --version
 ```
 
-Use with Claude Code (v2.1.337+): `/plugin install wojnarowicz-dev/said-vs-done`
-
-Smoke check after install: `npx said-vs-done --version`, then `npx said-vs-done done . --code .`.
-
-This page describes 0.3.0. npm still serves 0.2.3; until 0.3.0 is published, install the current code with `npm install -D github:wojnarowicz-dev/said-vs-done`.
+```yaml
+steps:
+  - uses: actions/checkout@v6
+  - uses: wojnarowicz-dev/said-vs-done@v0
+```
 
 <!-- svd:clone-only reason="examples/hook is in the repository, not in the package" -->
 
-Clone this repository to run the bundled example:
+Clone this repository to run the bundled example that catches a promise with no witness:
 
 ```bash
 git clone https://github.com/wojnarowicz-dev/said-vs-done.git
@@ -85,6 +70,31 @@ summary: actionable=1  explained=2  notApplicable=0  unreachable=0
 
 exit 1. Two promises kept, one with no witness.
 
+## Requirements
+
+- Node.js 18+
+- Zero runtime dependencies
+- macOS, Linux, and Windows
+
+## Quick start
+
+```bash
+# Check promises in this directory against the code
+npx said-vs-done done . --code .
+# Print SARIF 2.1.0 on stdout
+npx said-vs-done done . --code . --format sarif
+# CI: keep the exit code and hide the text report
+npx said-vs-done done . --code . --quiet
+# Print the installed version
+npx said-vs-done --version
+```
+
+Use with Claude Code (v2.1.337+): `/plugin install wojnarowicz-dev/said-vs-done`
+
+Smoke check after install: `npx said-vs-done --version`, then `npx said-vs-done done . --code .`.
+
+This page describes 0.3.0. npm still serves 0.2.3; until 0.3.0 is published, install the current code with `npm install -D github:wojnarowicz-dev/said-vs-done`.
+
 The first argument is where the sentences live. `--code` is where the code that should keep them lives.
 
 <!-- svd:claim name=languages value=4 -->
@@ -111,7 +121,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - uses: wojnarowicz-dev/said-vs-done@main
+      - uses: wojnarowicz-dev/said-vs-done@v0
 ```
 
 The default job writes a Markdown step summary and emits inline pull request annotations.
@@ -135,7 +145,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - uses: wojnarowicz-dev/said-vs-done@main
+      - uses: wojnarowicz-dev/said-vs-done@v0
         with:
           upload-sarif: 'true'
 ```
