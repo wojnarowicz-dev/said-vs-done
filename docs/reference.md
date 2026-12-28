@@ -601,7 +601,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - uses: wojnarowicz-dev/said-vs-done@main
+      - uses: wojnarowicz-dev/said-vs-done@v0
 ```
 
 The action writes a Markdown step summary and emits inline annotations by default. Set `upload-sarif: true` and grant `security-events: write` to upload SARIF 2.1.0 to code scanning.

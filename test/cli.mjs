@@ -354,6 +354,25 @@ function runCli(args, opts = {}) {
   const interpolated = runBlocks.filter((block) => /\$\{\{/.test(block));
   check('action.yml run blocks contain no ${{ }} interpolation', interpolated.length === 0,
     interpolated.length ? 'found template expression in run' : 'clean');
+  check('action.yml uses composite or node24',
+    /using:\s*['"]?(composite|node24)['"]?/.test(action) && !/using:\s*['"]?node20['"]?/.test(action));
+  const actionName = ((action.match(/^name:\s*['"]?(.+?)['"]?\s*$/m) || [])[1] || '').trim();
+  const actionDescription = ((action.match(/^description:\s*['"](.+?)['"]\s*$/m) || [])[1] || '').trim();
+  const marketplaceCategories = new Set([
+    'api-management', 'chat', 'code-quality', 'code-review', 'continuous-integration',
+    'dependency-management', 'deployment', 'ides', 'learning', 'localization',
+    'monitoring', 'project-management', 'publishing', 'security', 'support',
+    'testing', 'utilities',
+  ]);
+  check('action.yml name is unique and not a Marketplace category',
+    actionName.length > 0 && actionName.length <= 64
+      && !marketplaceCategories.has(actionName.toLowerCase().replace(/\s+/g, '-')),
+    actionName);
+  check('action.yml description is at most 125 characters',
+    actionDescription.length > 0 && actionDescription.length <= 125,
+    actionDescription.length + ' chars');
+  check('action.yml branding uses the official Feather check-square icon',
+    /branding:\s*\n\s*icon:\s*['"]check-square['"]\s*\n\s*color:\s*['"]blue['"]/.test(action));
 
   if (process.platform !== 'win32') {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'svd-cli-action-'));
@@ -831,8 +850,8 @@ function runCli(args, opts = {}) {
   const actionSection = (readme.split('## GitHub Action')[1] || '').split('## ')[0];
   const primaryYaml = (actionSection.match(/```yaml\n([\s\S]*?)```/) || [])[1] || '';
   check('README primary Action snippet uses a one-line uses call',
-    /uses:\s*wojnarowicz-dev\/said-vs-done@main\s*$/m.test(primaryYaml)
-      && !/uses:\s*wojnarowicz-dev\/said-vs-done@main\n\s+with:/.test(primaryYaml)
+    /uses:\s*wojnarowicz-dev\/said-vs-done@v0\s*$/m.test(primaryYaml)
+      && !/uses:\s*wojnarowicz-dev\/said-vs-done@v0\n\s+with:/.test(primaryYaml)
       && !/fail-on-findings:/.test(primaryYaml)
       && !/command:\s*done/.test(primaryYaml),
     primaryYaml.trim().slice(0, 120));

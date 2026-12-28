@@ -21,6 +21,13 @@ const LICENSE = path.join(ROOT, 'LICENSE');
 const GITATTRIBUTES = path.join(ROOT, '.gitattributes');
 const CLI = path.join(ROOT, 'bin', 'said-vs-done.mjs');
 const HOOK = path.join(ROOT, 'examples', 'hook');
+const PRECOMMIT = path.join(ROOT, '.pre-commit-hooks.yaml');
+const ACTION = path.join(ROOT, 'action.yml');
+const PLUGIN_DESCRIPTION = 'Verify that git diffs match PR descriptions, claims, and checklists.';
+const REQUIRED_KEYWORDS = [
+  'cli', 'static-analysis', 'code-quality', 'github-action', 'claude-code',
+  'developer-tools', 'mit', 'pr-review', 'git-diff', 'verification', 'code-review',
+];
 
 let failed = 0;
 const check = (name, ok, detail) => {
@@ -73,6 +80,8 @@ if (plugin) {
   check('plugin version matches package.json', plugin.version === pkg.version,
     'plugin ' + plugin.version + ', package ' + pkg.version);
   check('plugin description is non-empty', nonempty(plugin.description), plugin.description);
+  check('plugin description matches the directory listing',
+    plugin.description === PLUGIN_DESCRIPTION, plugin.description);
   check('plugin author.name is Aleksander Wojnarowicz',
     plugin.author && plugin.author.name === 'Aleksander Wojnarowicz',
     plugin.author ? String(plugin.author.name) : 'missing author');
@@ -87,6 +96,29 @@ if (plugin) {
     Array.isArray(plugin.keywords) ? plugin.keywords.join(', ') : String(plugin.keywords));
 }
 
+const pkgKeywords = Array.isArray(pkg.keywords) ? pkg.keywords : [];
+const missingKeywords = REQUIRED_KEYWORDS.filter(k => !pkgKeywords.includes(k));
+check('package.json keywords include the Marketplace set', missingKeywords.length === 0,
+  missingKeywords.length ? 'missing: ' + missingKeywords.join(', ') : pkgKeywords.length + ' keywords');
+check('package.json keywords are unique',
+  pkgKeywords.length === new Set(pkgKeywords).size, pkgKeywords.join(', '));
+
+check('.pre-commit-hooks.yaml exists', fs.existsSync(PRECOMMIT));
+if (fs.existsSync(PRECOMMIT)) {
+  const hooks = fs.readFileSync(PRECOMMIT, 'utf8');
+  check('pre-commit hook id is said-vs-done', /^- id: said-vs-done\s*$/m.test(hooks));
+  check('pre-commit hook runs the Node CLI',
+    /language:\s*node/.test(hooks) && /entry:\s*said-vs-done\b/.test(hooks));
+  check('pre-commit hook does not pass staged filenames', /pass_filenames:\s*false/.test(hooks));
+}
+
+check('action.yml exists', fs.existsSync(ACTION));
+if (fs.existsSync(ACTION)) {
+  const action = fs.readFileSync(ACTION, 'utf8');
+  check('action.yml runtime is composite or node24',
+    /using:\s*['"]?(composite|node24)['"]?/.test(action) && !/node20/.test(action));
+}
+
 const binEntry = pkg.bin && pkg.bin['said-vs-done'];
 check('package.json bin entry is bin/said-vs-done.mjs', binEntry === 'bin/said-vs-done.mjs', String(binEntry));
 const bundledCli = 'node "${CLAUDE_PLUGIN_ROOT}/' + binEntry + '"';
@@ -99,6 +131,7 @@ if (fs.existsSync(COMMAND)) {
     String(yamlDescription(command)));
   check('slash command invokes the bundled local CLI', command.includes(bundledCli), bundledCli);
   check('slash command does not contain npx ', !command.includes('npx '));
+  check('slash command uses CLAUDE_PLUGIN_ROOT', command.includes('CLAUDE_PLUGIN_ROOT'));
   check('slash command verifies claims against code changes',
     /verif/i.test(command) && /code/i.test(command));
   check('slash command withholds done until unverified claims are resolved',
@@ -115,6 +148,7 @@ if (fs.existsSync(INIT_COMMAND)) {
   check('init slash command invokes the bundled CLI with init --dry-run',
     initCommand.includes(bundledInit), bundledInit);
   check('init slash command does not contain npx', !/\bnpx\b/.test(initCommand));
+  check('init slash command uses CLAUDE_PLUGIN_ROOT', initCommand.includes('CLAUDE_PLUGIN_ROOT'));
   check('init slash command writes the workflow only after confirmation',
     /confirm/i.test(initCommand) && initCommand.includes('.github/workflows/said-vs-done.yml'));
 }
@@ -146,6 +180,11 @@ if (fs.existsSync(README)) {
     /Node\.js/.test(readme) && /npx said-vs-done done examples\/hook --code examples\/hook/.test(readme));
   check('README does not link Polish docs',
     !/README\.pl\.md/.test(readme) && !/docs\/[^)\s]+\.pl\.md/.test(readme));
+  check('README has a zero-config command near the top',
+    /^npx said-vs-done done \. --code \.\s*$/m.test(readme.split('## Requirements')[0] || ''));
+  check('README has a three-line Action snippet using @v0',
+    /```yaml\nsteps:\n  - uses: actions\/checkout@v6\n  - uses: wojnarowicz-dev\/said-vs-done@v0\n```/.test(readme));
+  check('README names no SeniorCode AI', !/SeniorCode/i.test(readme));
 
   const live = spawnSync(process.execPath, [CLI, 'done', 'examples/hook', '--code', 'examples/hook'], {
     cwd: ROOT, encoding: 'utf8', timeout: 30000,
