@@ -12,9 +12,12 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(HERE, '..');
 const PLUGIN = path.join(ROOT, '.claude-plugin', 'plugin.json');
 const COMMAND = path.join(ROOT, 'commands', 'said-vs-done.md');
+const SKILL = path.join(ROOT, 'skills', 'said-vs-done', 'SKILL.md');
 const PKG = path.join(ROOT, 'package.json');
 const README = path.join(ROOT, 'README.md');
 const CONTRIBUTING = path.join(ROOT, 'CONTRIBUTING.md');
+const LICENSE = path.join(ROOT, 'LICENSE');
+const GITATTRIBUTES = path.join(ROOT, '.gitattributes');
 const CLI = path.join(ROOT, 'bin', 'said-vs-done.mjs');
 const HOOK = path.join(ROOT, 'examples', 'hook');
 
@@ -25,6 +28,25 @@ const check = (name, ok, detail) => {
 };
 
 const nonempty = (value) => typeof value === 'string' && value.trim().length > 0;
+
+const frontMatter = (body) => {
+  const match = /^---\r?\n([\s\S]*?)\r?\n---/.exec(body);
+  return match ? match[1] : '';
+};
+
+const yamlDescription = (body) => {
+  const block = frontMatter(body);
+  const line = block.split(/\r?\n/).find(l => /^description:\s*/.test(l));
+  if (!line) return null;
+  const value = line.replace(/^description:\s*/, '').trim();
+  if (!value || value === '|' || value === '>' || value.startsWith('[') || value.startsWith('{')) return null;
+  return value.replace(/^["']|["']$/g, '');
+};
+
+const wordsOutsideCode = (markdown) => {
+  const stripped = markdown.replace(/```[\s\S]*?```/g, ' ').replace(/<[^>]+>/g, ' ');
+  return (stripped.match(/[A-Za-z0-9][A-Za-z0-9'+.-]*/g) || []).length;
+};
 
 console.log('said-vs-done — Claude Code plugin contract\n');
 
@@ -62,15 +84,31 @@ if (plugin) {
     Array.isArray(plugin.keywords) ? plugin.keywords.join(', ') : String(plugin.keywords));
 }
 
+const binEntry = pkg.bin && pkg.bin['said-vs-done'];
+check('package.json bin entry is bin/said-vs-done.mjs', binEntry === 'bin/said-vs-done.mjs', String(binEntry));
+const bundledCli = 'node "${CLAUDE_PLUGIN_ROOT}/' + binEntry + '"';
+
 check('commands/said-vs-done.md exists', fs.existsSync(COMMAND));
 if (fs.existsSync(COMMAND)) {
   const command = fs.readFileSync(COMMAND, 'utf8');
   check('commands/said-vs-done.md is non-empty', command.trim().length > 0, command.trim().length + ' chars');
-  check('slash command runs npx said-vs-done', /\bnpx\s+said-vs-done\b/.test(command));
+  check('slash command description is a single YAML string', nonempty(yamlDescription(command)),
+    String(yamlDescription(command)));
+  check('slash command invokes the bundled local CLI', command.includes(bundledCli), bundledCli);
+  check('slash command does not contain npx ', !command.includes('npx '));
   check('slash command verifies claims against code changes',
     /verif/i.test(command) && /code/i.test(command));
   check('slash command withholds done until unverified claims are resolved',
     /unverified/i.test(command) && /done/i.test(command));
+}
+
+check('skills/said-vs-done/SKILL.md exists', fs.existsSync(SKILL));
+if (fs.existsSync(SKILL)) {
+  const skill = fs.readFileSync(SKILL, 'utf8');
+  check('skill description is a single YAML string', nonempty(yamlDescription(skill)),
+    String(yamlDescription(skill)));
+  check('skill invokes the bundled local CLI', skill.includes(bundledCli), bundledCli);
+  check('skill does not contain npx ', !skill.includes('npx '));
 }
 
 check('README.md exists', fs.existsSync(README));
@@ -103,6 +141,20 @@ if (fs.existsSync(README)) {
     check('README CLI block contains live line', readme.includes(line), line.slice(0, 72));
   }
   check('README CLI block records exit 1', /exit 1/.test(readme));
+  check('README has at least 40 words outside code blocks', wordsOutsideCode(readme) >= 40,
+    wordsOutsideCode(readme) + ' words');
+  const examples = [...readme.matchAll(/\bnpx\s+said-vs-done\b/g)];
+  check('README has at least 3 working examples', examples.length >= 3, examples.length + ' examples');
+}
+
+check('LICENSE is in the repository root', fs.existsSync(LICENSE));
+if (fs.existsSync(GITATTRIBUTES)) {
+  const attrs = fs.readFileSync(GITATTRIBUTES, 'utf8');
+  check('.gitattributes has no export-ignore', !/\bexport-ignore\b/.test(attrs));
+  check('.gitattributes has no export-subst', !/\bexport-subst\b/.test(attrs));
+  check('.gitattributes has no filter attribute', !/(^|\s)filter(=|\s|$)/m.test(attrs));
+} else {
+  check('.gitattributes is absent or free of export-ignore and filter', true, 'no .gitattributes');
 }
 
 check('CONTRIBUTING.md exists', fs.existsSync(CONTRIBUTING));
