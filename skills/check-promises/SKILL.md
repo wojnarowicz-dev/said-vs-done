@@ -25,6 +25,7 @@ node "${CLAUDE_PLUGIN_ROOT}/bin/said-vs-done.mjs" done <text-dir> --code <repo> 
 node "${CLAUDE_PLUGIN_ROOT}/bin/said-vs-done.mjs" done <text-dir> --code <repo> --sarif said-vs-done.sarif
 node "${CLAUDE_PLUGIN_ROOT}/bin/said-vs-done.mjs" done <text-dir> --code <repo> --json run.json
 node "${CLAUDE_PLUGIN_ROOT}/bin/said-vs-done.mjs" diff previous.json current.json
+node "${CLAUDE_PLUGIN_ROOT}/bin/said-vs-done.mjs" init --dry-run
 ```
 
 The first path is where the sentences live. `--code` is every repository that holds the implementation. A run shown only the website reports missing machinery unless the other roots are named.

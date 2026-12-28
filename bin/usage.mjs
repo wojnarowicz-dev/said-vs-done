@@ -31,6 +31,7 @@ export function help(COMMANDS, code = 0) {
   w('  npx said-vs-done done ./src/web --code . ../TheProgram');
   w('  npx said-vs-done done ./src/web --code . ../TheProgram --only no-witness');
   w('  npx said-vs-done diff old.json new.json');
+  w('  npx said-vs-done init --dry-run');
   w('');
   // THE EXIT CODES BELONG IN THE HELP, not only in a README nobody opens when
   // wiring a build. `2` is the one that matters, and the distinction under it

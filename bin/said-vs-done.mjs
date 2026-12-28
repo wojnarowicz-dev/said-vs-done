@@ -47,6 +47,12 @@ const COMMANDS = {
     descKey: 'cmdDiff',
     options: '--all (also show unchanged promises)',
   },
+  init: {
+    module: null,
+    arg: '[dir] [--dry-run] [--force]',
+    descKey: 'cmdInit',
+    options: '--dry-run  --force',
+  },
 };
 
 const { help } = await import(new URL('./usage.mjs', import.meta.url).href);
@@ -74,6 +80,10 @@ if (!COMMANDS[cmd]) {
   console.error(t('unknownCommand', cmd));
   console.error('');
   usage(2);
+}
+if (cmd === 'init') {
+  const { runInit } = await import(mod('init.mjs'));
+  process.exit(runInit(rest));
 }
 if (rest.length === 0) {
   console.error(t('inputMissingArg', cmd + ' ' + COMMANDS[cmd].arg));

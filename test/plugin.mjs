@@ -12,6 +12,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(HERE, '..');
 const PLUGIN = path.join(ROOT, '.claude-plugin', 'plugin.json');
 const COMMAND = path.join(ROOT, 'commands', 'said-vs-done.md');
+const INIT_COMMAND = path.join(ROOT, 'commands', 'said-vs-done-init.md');
 const SKILL = path.join(ROOT, 'skills', 'check-promises', 'SKILL.md');
 const PKG = path.join(ROOT, 'package.json');
 const README = path.join(ROOT, 'README.md');
@@ -102,6 +103,20 @@ if (fs.existsSync(COMMAND)) {
     /verif/i.test(command) && /code/i.test(command));
   check('slash command withholds done until unverified claims are resolved',
     /unverified/i.test(command) && /done/i.test(command));
+}
+
+check('commands/said-vs-done-init.md exists', fs.existsSync(INIT_COMMAND));
+if (fs.existsSync(INIT_COMMAND)) {
+  const initCommand = fs.readFileSync(INIT_COMMAND, 'utf8');
+  check('init slash command is non-empty', initCommand.trim().length > 0, initCommand.trim().length + ' chars');
+  check('init slash command description is a single YAML string', nonempty(yamlDescription(initCommand)),
+    String(yamlDescription(initCommand)));
+  const bundledInit = bundledCli + ' init --dry-run';
+  check('init slash command invokes the bundled CLI with init --dry-run',
+    initCommand.includes(bundledInit), bundledInit);
+  check('init slash command does not contain npx', !/\bnpx\b/.test(initCommand));
+  check('init slash command writes the workflow only after confirmation',
+    /confirm/i.test(initCommand) && initCommand.includes('.github/workflows/said-vs-done.yml'));
 }
 
 check('skills/check-promises/SKILL.md exists', fs.existsSync(SKILL));

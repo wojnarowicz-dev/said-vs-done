@@ -116,6 +116,8 @@ jobs:
 
 The default job writes a Markdown step summary and emits inline pull request annotations.
 
+Optional: `said-vs-done init` writes `.github/workflows/said-vs-done.yml`. `--dry-run` prints the workflow and writes nothing. Claude Code: `/said-vs-done-init`.
+
 <details>
 <summary>Upload SARIF to code scanning</summary>
 

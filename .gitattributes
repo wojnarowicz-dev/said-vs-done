@@ -1,4 +1,4 @@
-# odd-one-out — line endings are decided by the repository, not by the machine.
+# said-vs-done — line endings are decided by the repository, not by the machine.
 #
 # WHY. Without this, every checkout uses whatever core.autocrlf the local git
 # happens to have. This repository was written on Windows with autocrlf=true:
