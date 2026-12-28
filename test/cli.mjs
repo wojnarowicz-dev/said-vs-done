@@ -845,5 +845,109 @@ function runCli(args, opts = {}) {
   check('README does not link Polish docs', !/README\.pl\.md/.test(readme) && !/docs\/[^)\s]+\.pl\.md/.test(readme));
 }
 
+// ---------------------------------------------------------------- init
+{
+  const CHECKOUT = 'd23441a48e516b6c34aea4fa41551a30e30af803';
+  const SETUP_NODE = '249970729cb0ef3589644e2896645e5dc5ba9c38';
+  const workflowRel = path.join('.github', 'workflows', 'said-vs-done.yml');
+
+  const dryDir = fs.mkdtempSync(path.join(os.tmpdir(), 'svd-init-dry-'));
+  try {
+    const dry = runCli(['init', '--dry-run'], { cwd: dryDir });
+    check('init --dry-run exits 0', dry.status === 0, 'exit ' + dry.status + ' ' + (dry.stderr || '').slice(0, 80));
+    check('init --dry-run writes no workflow file', !fs.existsSync(path.join(dryDir, workflowRel)));
+    check('init --dry-run creates no .github directory', !fs.existsSync(path.join(dryDir, '.github')));
+    check('init --dry-run stdout contains permissions:', /permissions:/.test(dry.stdout), dry.stdout.slice(0, 120));
+    check('init --dry-run stdout pins checkout SHA', dry.stdout.includes(CHECKOUT), dry.stdout);
+    check('init --dry-run stdout pins setup-node SHA', dry.stdout.includes(SETUP_NODE), dry.stdout);
+    check('init --dry-run workflow triggers on pull_request', /pull_request/.test(dry.stdout));
+    check('init --dry-run sets contents: read', /contents:\s*read/.test(dry.stdout));
+    check('init --dry-run disables setup-node package-manager cache',
+      /package-manager-cache:\s*false/.test(dry.stdout), dry.stdout);
+  } finally {
+    fs.rmSync(dryDir, { recursive: true, force: true });
+  }
+
+  const helpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'svd-init-help-'));
+  try {
+    const longHelp = runCli(['init', '--help'], { cwd: helpDir });
+    check('init --help exits 0', longHelp.status === 0, 'exit ' + longHelp.status);
+    check('init --help prints help', /Usage:/.test(longHelp.stdout) && /\binit\b/.test(longHelp.stdout),
+      longHelp.stdout.slice(0, 80));
+    check('init --help writes no workflow file', !fs.existsSync(path.join(helpDir, workflowRel)));
+    const shortHelp = runCli(['init', '-h'], { cwd: helpDir });
+    check('init -h exits 0', shortHelp.status === 0, 'exit ' + shortHelp.status);
+    check('init -h writes no workflow file', !fs.existsSync(path.join(helpDir, workflowRel)));
+  } finally {
+    fs.rmSync(helpDir, { recursive: true, force: true });
+  }
+
+  const wtRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'svd-init-wt-'));
+  try {
+    const mainRepo = path.join(wtRoot, 'main');
+    const linked = path.join(wtRoot, 'linked');
+    fs.mkdirSync(mainRepo);
+    const gitEnv = {
+      ...process.env,
+      GIT_AUTHOR_NAME: 'Dev',
+      GIT_COMMITTER_NAME: 'Dev',
+      GIT_AUTHOR_EMAIL: 'dev@localhost',
+      GIT_COMMITTER_EMAIL: 'dev@localhost',
+    };
+    const git = (args, cwd) => spawnSync('git', args, { cwd, encoding: 'utf8', env: gitEnv });
+    git(['init'], mainRepo);
+    git(['remote', 'add', 'origin', 'https://github.com/example/demo.git'], mainRepo);
+    git(['commit', '--allow-empty', '-m', 'init'], mainRepo);
+    const added = git(['worktree', 'add', linked], mainRepo);
+    check('linked worktree was created', added.status === 0, (added.stderr || '').slice(0, 120));
+    if (added.status === 0) {
+      const inspected = runCli(['init', '--dry-run'], { cwd: linked });
+      check('init detects a GitHub remote from a linked worktree',
+        inspected.status === 0 && /GitHub remote detected/.test(inspected.stderr || ''),
+        (inspected.stderr || '').trim());
+      check('init --dry-run in a worktree writes no workflow',
+        !fs.existsSync(path.join(linked, workflowRel)));
+    }
+  } finally {
+    fs.rmSync(wtRoot, { recursive: true, force: true });
+  }
+
+  const writeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'svd-init-write-'));
+  try {
+    const wrote = runCli(['init'], { cwd: writeDir });
+    const dest = path.join(writeDir, workflowRel);
+    check('init writes the workflow in a fresh directory', wrote.status === 0 && fs.existsSync(dest),
+      'exit ' + wrote.status + ' ' + (wrote.stderr || '').slice(0, 80));
+    if (fs.existsSync(dest)) {
+      const body = fs.readFileSync(dest, 'utf8');
+      check('written workflow contains permissions:', /permissions:/.test(body));
+      check('written workflow pins checkout and setup-node SHAs',
+        body.includes(CHECKOUT) && body.includes(SETUP_NODE));
+    }
+
+    const refused = runCli(['init'], { cwd: writeDir });
+    check('init refuses to overwrite without --force', refused.status !== 0,
+      'exit ' + refused.status);
+    check('init refusal names --force', /--force/.test((refused.stderr || '') + (refused.stdout || '')),
+      ((refused.stderr || '') + (refused.stdout || '')).trim());
+    const beforeForce = fs.readFileSync(dest, 'utf8');
+    fs.writeFileSync(dest, beforeForce + '# stale\n');
+    const forced = runCli(['init', '--force'], { cwd: writeDir });
+    const afterForce = fs.readFileSync(dest, 'utf8');
+    check('init --force overwrites the existing workflow',
+      forced.status === 0 && afterForce.includes(CHECKOUT) && !afterForce.includes('# stale'),
+      'exit ' + forced.status);
+  } finally {
+    fs.rmSync(writeDir, { recursive: true, force: true });
+  }
+
+  const helpOut = runCli(['--help']);
+  check('--help documents init', /\binit\b/.test(helpOut.stdout), helpOut.stdout);
+
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+  check('package.json has no install hook that would run init',
+    !pkg.scripts || (!pkg.scripts.preinstall && !pkg.scripts.install && !pkg.scripts.postinstall));
+}
+
 console.log('\n  ' + (failed ? failed + ' failed' : 'all CLI, annotation, quiet, and packaging checks passed'));
 if (failed) process.exit(1);

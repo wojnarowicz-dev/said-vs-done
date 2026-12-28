@@ -6,6 +6,15 @@ All notable changes to this project are documented in this file.
 
 Changes on `main` after 0.3.0. No new version has been released yet.
 
+* Optional `said-vs-done init` writes a least-privilege pull-request workflow
+  at `.github/workflows/said-vs-done.yml`. `--dry-run` prints the YAML and
+  writes nothing. An existing file is left unchanged unless `--force` is set.
+  The Claude Code slash command `/said-vs-done-init` previews the workflow
+  with the bundled CLI and writes the file only after confirmation. `init`
+  never runs on install. `init --help` prints help and writes nothing. The
+  generated workflow disables setup-node package-manager caching, and GitHub
+  remote detection follows a linked worktree to the common git directory.
+
 * Native Claude Code plugin install (`/plugin install wojnarowicz-dev/said-vs-done`):
   `.claude-plugin/plugin.json` matches the official manifest fields, and
   `commands/said-vs-done.md` plus `skills/check-promises/SKILL.md` run the
