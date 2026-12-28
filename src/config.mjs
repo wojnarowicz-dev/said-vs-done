@@ -24,6 +24,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { t } from './lang.mjs';
 import { valueOf } from './args.mjs';
+import { errorMessage, isRecord } from './types.mjs';
 
 export const DEFAULT_EXCLUDE = [
   '**/build/**', '**/target/**', '**/out/**', '**/dist/**',
@@ -52,10 +53,12 @@ export const CONFIG_NAME = '.said-vs-done.json';
 // Deliberately no library — this is a dozen lines, and every dependency in a
 // tool meant to survive `npm i -g` has a cost.
 const META = '.+^${}()|[]\\';
+/** @param {string} pattern @returns {RegExp} */
 function toRegExp(pattern) {
   let out = '';
   for (let i = 0; i < pattern.length; i++) {
     const c = pattern[i];
+    if (c === undefined) continue;
     if (c === '*') {
       if (pattern[i + 1] === '*') {
         i++;
@@ -73,9 +76,15 @@ function toRegExp(pattern) {
   return new RegExp('^' + out + '$');
 }
 
+/**
+ * @param {string[]} [argv]
+ * @param {string} [root]
+ * @returns {import('./types.mjs').Config}
+ */
 export function loadConfig(argv = [], root = process.cwd()) {
   const explicit = valueOf(argv, 'config');
 
+  /** @type {string | null} */
   let file = explicit;
   if (!file) {
     for (const dir of [root, process.cwd()]) {
@@ -86,30 +95,41 @@ export function loadConfig(argv = [], root = process.cwd()) {
     }
   }
 
-  let raw = {};
+  /** @type {unknown} */
+  let parsed = {};
   if (file) {
     try {
-      raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+      parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
     } catch (e) {
-      console.error(t('configUnreadable', file, e.message));
+      console.error(t('configUnreadable', file, errorMessage(e)));
       console.error(t('configFallback'));
-      raw = {};
+      parsed = {};
       file = null;
     }
   }
 
+  const raw = isRecord(parsed) ? parsed : {};
   const useDefaults = raw.excludeDefaults !== false;
-  const exclude = [...(useDefaults ? DEFAULT_EXCLUDE : []), ...(raw.exclude || [])];
+  const extraExclude = Array.isArray(raw.exclude)
+    ? raw.exclude.filter((p) => typeof p === 'string')
+    : [];
+  const exclude = [...(useDefaults ? DEFAULT_EXCLUDE : []), ...extraExclude];
   const regexes = exclude.map(toRegExp);
 
   // mute: a list of finding ids, or objects {id, reason}
+  /** @type {Map<string, string>} */
   const mute = new Map();
-  for (const m of raw.mute || []) {
+  const muteList = Array.isArray(raw.mute) ? raw.mute : [];
+  for (const m of muteList) {
     if (typeof m === 'string') mute.set(m, '');
-    else if (m && m.id) mute.set(m.id, m.reason || '');
+    else if (isRecord(m) && typeof m.id === 'string') {
+      mute.set(m.id, typeof m.reason === 'string' ? m.reason : '');
+    }
   }
 
+  /** @param {unknown} p */
   const norm = p => String(p).replace(/\\/g, '/');
+  /** @type {Map<string, string[] | null>} */
   const fileLinesCache = new Map();   // pathArg -> file lines (or null if unreadable)
 
   return {
@@ -117,11 +137,13 @@ export function loadConfig(argv = [], root = process.cwd()) {
     exclude,
     mute,
     /** whether to skip this path while READING */
+    /** @param {string} p */
     isExcluded(p) {
       const s = norm(p);
       return regexes.some(r => r.test(s));
     },
     /** whether a finding with this id is hidden IN THE REPORT (population stays) */
+    /** @param {string} id */
     isMuted(id) {
       return mute.has(id);
     },
@@ -138,6 +160,11 @@ export function loadConfig(argv = [], root = process.cwd()) {
      *     <p>We reply within a day.</p>  <!-- said-vs-done: ok — not a promise -->
      *     <!-- said-vs-done: ok — as above -->
      *     <p>We reply within a day.</p>
+     */
+    /**
+     * @param {string} absFile
+     * @param {number} line
+     * @returns {string | null}
      */
     mutedByComment(absFile, line) {
       if (!absFile || !line) return null;
@@ -156,6 +183,7 @@ export function loadConfig(argv = [], root = process.cwd()) {
       }
       return null;
     },
+    /** @param {string} id @returns {string} */
     muteReason(id) {
       return mute.get(id) || '';
     },

@@ -5,6 +5,7 @@ import readline from 'node:readline';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { errorMessage, isRecord } from './types.mjs';
 
 const require = createRequire(import.meta.url);
 const PKG = require('../package.json');
@@ -75,6 +76,10 @@ export const TOOLS = [
   },
 ];
 
+/**
+ * @param {string[]} cliArgs
+ * @returns {import('./types.mjs').McpToolResult}
+ */
 function runCli(cliArgs) {
   const res = spawnSync(process.execPath, [CLI, ...cliArgs], {
     encoding: 'utf8',
@@ -96,9 +101,15 @@ function runCli(cliArgs) {
   return { content: [{ type: 'text', text: res.stdout || '' }] };
 }
 
+/**
+ * @param {unknown} name
+ * @param {unknown} args
+ * @returns {import('./types.mjs').McpToolResult}
+ */
 function handleToolCall(name, args = {}) {
+  const rec = isRecord(args) ? args : {};
   if (name === 'said_vs_done_say') {
-    const target = args.path;
+    const target = rec.path;
     if (!target || typeof target !== 'string') {
       return { isError: true, content: [{ type: 'text', text: 'Missing required argument: path' }] };
     }
@@ -106,19 +117,19 @@ function handleToolCall(name, args = {}) {
     if (!fs.existsSync(resolved)) {
       return { isError: true, content: [{ type: 'text', text: 'Target path does not exist: ' + resolved }] };
     }
-    const format = args.format || 'json';
+    const format = rec.format || 'json';
     if (format !== 'json' && format !== 'sarif' && format !== 'text') {
       return { isError: true, content: [{ type: 'text', text: 'Invalid format "' + format + '" (supported: json, sarif, text)' }] };
     }
     const cliArgs = ['say', resolved, '--lang', 'en', '--format', format];
-    if (args.tier) cliArgs.push('--tier', String(args.tier));
-    if (args.config) cliArgs.push('--config', String(args.config));
+    if (rec.tier) cliArgs.push('--tier', String(rec.tier));
+    if (rec.config) cliArgs.push('--config', String(rec.config));
     return runCli(cliArgs);
   }
 
   if (name === 'said_vs_done_done') {
-    const target = args.path;
-    const codeDirs = Array.isArray(args.code) ? args.code : (typeof args.code === 'string' ? [args.code] : []);
+    const target = rec.path;
+    const codeDirs = Array.isArray(rec.code) ? rec.code : (typeof rec.code === 'string' ? [rec.code] : []);
     if (!target || typeof target !== 'string') {
       return { isError: true, content: [{ type: 'text', text: 'Missing required argument: path' }] };
     }
@@ -129,10 +140,11 @@ function handleToolCall(name, args = {}) {
     if (!fs.existsSync(resolved)) {
       return { isError: true, content: [{ type: 'text', text: 'Target path does not exist: ' + resolved }] };
     }
-    const format = args.format || 'json';
+    const format = rec.format || 'json';
     if (format !== 'json' && format !== 'sarif' && format !== 'text') {
       return { isError: true, content: [{ type: 'text', text: 'Invalid format "' + format + '" (supported: json, sarif, text)' }] };
     }
+    /** @type {string[]} */
     const resolvedCodes = [];
     for (const c of codeDirs) {
       const rc = path.resolve(String(c));
@@ -142,19 +154,20 @@ function handleToolCall(name, args = {}) {
       resolvedCodes.push(rc);
     }
     const cliArgs = ['done', resolved, '--code', ...resolvedCodes, '--lang', 'en', '--format', format];
-    if (args.only) cliArgs.push('--only', String(args.only));
-    if (args.config) cliArgs.push('--config', String(args.config));
+    if (rec.only) cliArgs.push('--only', String(rec.only));
+    if (rec.config) cliArgs.push('--config', String(rec.config));
     return runCli(cliArgs);
   }
 
   return { isError: true, content: [{ type: 'text', text: 'Unknown tool: ' + name }] };
 }
 
+/** @param {unknown} msg */
 export function handleMessage(msg) {
-  if (!msg || typeof msg !== 'object' || Array.isArray(msg) || msg.jsonrpc !== '2.0' || typeof msg.method !== 'string' || !msg.method) {
+  if (!isRecord(msg) || msg.jsonrpc !== '2.0' || typeof msg.method !== 'string' || !msg.method) {
     return {
       jsonrpc: '2.0',
-      id: msg && typeof msg === 'object' && !Array.isArray(msg) && msg.id !== undefined ? msg.id : null,
+      id: isRecord(msg) && msg.id !== undefined ? msg.id : null,
       error: { code: -32600, message: 'Invalid Request' },
     };
   }
@@ -182,10 +195,11 @@ export function handleMessage(msg) {
   }
   if (method === 'tools/call') {
     try {
-      const result = handleToolCall(params && params.name, (params && params.arguments) || {});
+      const rec = isRecord(params) ? params : {};
+      const result = handleToolCall(rec.name, rec.arguments || {});
       return { jsonrpc: '2.0', id, result };
     } catch (err) {
-      return { jsonrpc: '2.0', id, result: { isError: true, content: [{ type: 'text', text: err && err.message ? err.message : String(err) }] } };
+      return { jsonrpc: '2.0', id, result: { isError: true, content: [{ type: 'text', text: errorMessage(err) }] } };
     }
   }
   if (id === undefined) return null;
@@ -196,16 +210,21 @@ export function handleMessage(msg) {
   };
 }
 
+/**
+ * @param {NodeJS.ReadableStream} [input]
+ * @param {NodeJS.WritableStream} [output]
+ */
 export function startMcpServer(input = process.stdin, output = process.stdout) {
   const rl = readline.createInterface({ input, crlfDelay: Infinity });
   rl.on('line', (line) => {
     const trimmed = line.trim();
     if (!trimmed) return;
+    /** @type {unknown} */
     let parsed;
     try {
       parsed = JSON.parse(trimmed);
     } catch (err) {
-      process.stderr.write('[said-vs-done mcp] parse error: ' + err.message + '\n');
+      process.stderr.write('[said-vs-done mcp] parse error: ' + errorMessage(err) + '\n');
       output.write(JSON.stringify({
         jsonrpc: '2.0',
         id: null,
@@ -219,7 +238,7 @@ export function startMcpServer(input = process.stdin, output = process.stdout) {
     }
   });
   rl.on('error', (err) => {
-    process.stderr.write('[said-vs-done mcp] stream error: ' + err.message + '\n');
+    process.stderr.write('[said-vs-done mcp] stream error: ' + errorMessage(err) + '\n');
   });
   return rl;
 }

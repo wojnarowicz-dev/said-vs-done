@@ -30,6 +30,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { readSource } from './input.mjs';
 import { guessLanguage } from './promise.mjs';
+import { errorCode } from './types.mjs';
 
 const TEXT_FILE = /\.(html?|js|mjs|cjs|ts|mts|md|json)$/i;
 const TRANSLATION_FILE = /(i18n|l10n|locale|messages|translations?)/i;
@@ -52,29 +53,47 @@ const ENT = {
   rdquo: '”', sbquo: '‚', minus: '−', deg: '°',
 };
 
+/**
+ * @param {unknown} s
+ * @returns {string}
+ */
 export const decode = s => String(s)
   .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(+d))
   .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
-  .replace(/&([a-z]+);/gi, (m, n) => (ENT[n.toLowerCase()] !== undefined ? ENT[n.toLowerCase()] : m));
+  .replace(/&([a-z]+);/gi, (m, n) => {
+    const key = String(n).toLowerCase();
+    return Object.prototype.hasOwnProperty.call(ENT, key)
+      ? ENT[/** @type {keyof typeof ENT} */ (key)]
+      : m;
+  });
 
-/** Blanks a region to spaces, keeping newlines so line numbers do not drift. */
+/**
+ * @param {string} src
+ * @param {RegExp} re
+ * @returns {string}
+ */
 const blank = (src, re) => src.replace(re, m => m.replace(/[^\n]/g, ' '));
 
-// ---------------------------------------------------------------- HTML
+/**
+ * @param {string} src
+ * @returns {{ line: number, text: string, where: string }[]}
+ */
 export function htmlUnits(src) {
   let s = blank(src, /<!--[\s\S]*?-->/g);
   s = blank(s, /<script\b[^>]*>[\s\S]*?<\/script>/gi);
   s = blank(s, /<style\b[^>]*>[\s\S]*?<\/style>/gi);
 
+  /** @type {{ line: number, text: string, where: string }[]} */
   const out = [];
+  /** @param {number} i */
   const lineAt = i => s.slice(0, i).split('\n').length;
 
   for (const m of s.matchAll(/<meta[^>]+name=["'](?:description|og:description)["'][^>]*content=["']([^"']+)["']/gi))
-    out.push({ line: lineAt(m.index), text: decode(m[1]), where: 'meta' });
+    out.push({ line: lineAt(m.index ?? 0), text: decode(m[1]), where: 'meta' });
   for (const m of s.matchAll(/<meta[^>]+content=["']([^"']+)["'][^>]*name=["'](?:description|og:description)["']/gi))
-    out.push({ line: lineAt(m.index), text: decode(m[1]), where: 'meta' });
+    out.push({ line: lineAt(m.index ?? 0), text: decode(m[1]), where: 'meta' });
   for (const m of s.matchAll(/<title>([^<]+)<\/title>/gi))
-    out.push({ line: lineAt(m.index), text: decode(m[1]), where: 'title' });
+    out.push({ line: lineAt(m.index ?? 0), text: decode(m[1]), where: 'title' });
 
   // TEXT NODES. A tag becomes NUL, and NUL is the split point — deliberately a
   // character that cannot occur in HTML source. A space would not do: the split
@@ -96,6 +115,7 @@ export function htmlUnits(src) {
   return out;
 }
 
+/** @param {string} src @returns {string | null} */
 export const htmlLanguage = src => (src.match(/<html[^>]+lang=["']([a-z]{2})/i) || [])[1] || null;
 
 // ---------------------------------------------------------------- JavaScript strings
@@ -111,10 +131,17 @@ export const htmlLanguage = src => (src.match(/<html[^>]+lang=["']([a-z]{2})/i) 
 // It also tracks which top-level language key it is inside, because that is
 // where the language of a translated string is actually stated. Guessing it
 // from the text would be a second-best answer to a question the file answers.
+/**
+ * @param {string} src
+ * @returns {{ key: string | null, line: number, text: string, lang: string | null }[]}
+ */
 export function jsStrings(src) {
+  /** @type {{ key: string | null, line: number, text: string, lang: string | null }[]} */
   const out = [];
   let i = 0, line = 1, depth = 0;
+  /** @type {string | null} */
   let lang = null, langDepth = -1;
+  /** @type {string | null} */
   let pendingKey = null, pendingLine = 0;
 
   const readString = () => {
@@ -166,6 +193,7 @@ export function jsStrings(src) {
     const idm = src.slice(i).match(/^([A-Za-z_$][\w$]*)\s*:/);
     if (idm) {
       const name = idm[1];
+      if (!name) { i++; continue; }
       i += idm[0].length;
       if (/^(pl|en|de|es|fr|it|cs|sk|uk|ru|nl|pt)$/.test(name) && lang === null &&
         /^\s*\{/.test(src.slice(i, i + 40))) {
@@ -198,10 +226,17 @@ export function jsStrings(src) {
 // from cannot be checked by the person reading the report. The scanner also
 // survives the trailing commas and comments that real translation files
 // accumulate, where JSON.parse would throw and take the whole file with it.
+/**
+ * @param {string} src
+ * @returns {{ key: string | null, line: number, text: string, lang: string | null }[]}
+ */
 export function jsonStrings(src) {
+  /** @type {{ key: string | null, line: number, text: string, lang: string | null }[]} */
   const out = [];
   let i = 0, line = 1, depth = 0;
+  /** @type {string | null} */
   let lang = null, langDepth = -1;
+  /** @type {string | null} */
   let pendingKey = null, pendingLine = 0;
 
   const readString = () => {
@@ -267,6 +302,7 @@ export function jsonStrings(src) {
 const JSON_LANG_PATH =
   /(?:^|\/)[_.]?(?:lang|langs|locales?|i18n|l10n|translations?|messages)\/([A-Za-z]{2}(?:[-_][A-Za-z]{2})?)(?:\/|\.json$)|(?:^|\/)([A-Za-z]{2}(?:[-_][A-Za-z]{2})?)\.json$/;
 
+/** @param {string} rel @returns {string | null} */
 export function jsonLanguage(rel) {
   const m = JSON_LANG_PATH.exec(rel);
   const code = m && (m[1] || m[2]);
@@ -274,12 +310,14 @@ export function jsonLanguage(rel) {
 }
 
 // ---------------------------------------------------------------- sentences
+/** @param {unknown} s @returns {string} */
 export const stripTags = s => decode(String(s).replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim();
 
 // THE DASH AND THE MIDDLE DOT ARE SENTENCE BREAKS HERE. Polish marketing copy
 // joins independent clauses with " — " and " · " far more often than with a
 // full stop, and treating a whole paragraph as one sentence would put a verb
 // and a negation from different clauses into the same negation window.
+/** @param {string} text @returns {string[]} */
 export function sentences(text) {
   return stripTags(text)
     .split(/(?<=[.!?])\s+(?=[A-ZĄĆĘŁŃÓŚŹŻÄÖÜÁÉÍÓÚÑ„"«])|\s+[—–]\s+|\s+·\s+|;\s+/)
@@ -288,8 +326,15 @@ export function sentences(text) {
 }
 
 // ---------------------------------------------------------------- walking
+/**
+ * @param {string} root
+ * @param {import('./types.mjs').Config | null | undefined} cfg
+ * @returns {string[]}
+ */
 export function textFiles(root, cfg) {
+  /** @type {string[]} */
   const acc = [];
+  /** @param {string} dir */
   const walk = (dir) => {
     let entries;
     try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
@@ -321,14 +366,22 @@ export function textFiles(root, cfg) {
 //
 // The read is still not fatal: one unreadable file must not stop a scan of four
 // hundred. It is remembered and said out loud at the end of the run.
+/** @type {import('./types.mjs').UnreadableFile[]} */
 const unreadable = [];
 
+/** @returns {import('./types.mjs').UnreadableFile[]} */
 export function unreadableFiles() {
   return unreadable.slice();
 }
 
+/**
+ * @param {string} root
+ * @param {import('./types.mjs').Config | null | undefined} cfg
+ * @returns {import('./types.mjs').Collected}
+ */
 export function collect(root, cfg) {
   const files = textFiles(root, cfg);
+  /** @type {import('./types.mjs').TextUnit[]} */
   const units = [];
 
   for (const f of files) {
@@ -337,7 +390,7 @@ export function collect(root, cfg) {
     try {
       src = readSource(f);
     } catch (e) {
-      if (!unreadable.some(u => u.file === f)) unreadable.push({ file: f, rel, code: e.code || e.message });
+      if (!unreadable.some(u => u.file === f)) unreadable.push({ file: f, rel, code: errorCode(e) });
       continue;
     }
 
@@ -387,7 +440,12 @@ export function collect(root, cfg) {
  * sentence whose language could not be established is a sentence nothing was
  * asked about, and that has to be visible in the totals.
  */
+/**
+ * @param {import('./types.mjs').Collected} collected
+ * @returns {{ rows: import('./types.mjs').SentenceRow[], unknown: number }}
+ */
 export function sentenceRows(collected) {
+  /** @type {import('./types.mjs').SentenceRow[]} */
   const rows = [];
   let unknown = 0;
   for (const u of collected.units) {

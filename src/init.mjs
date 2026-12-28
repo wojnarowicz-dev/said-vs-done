@@ -16,6 +16,7 @@ export const SETUP_NODE_SHA = '249970729cb0ef3589644e2896645e5dc5ba9c38';
 
 const KNOWN_INIT_FLAGS = new Set(['--dry-run', '--force', '--lang', '--help', '-h']);
 
+/** @param {string} p @returns {boolean} */
 function isDir(p) {
   try {
     return fs.statSync(p).isDirectory();
@@ -24,6 +25,7 @@ function isDir(p) {
   }
 }
 
+/** @param {string} p @returns {boolean} */
 function isFile(p) {
   try {
     return fs.statSync(p).isFile();
@@ -32,6 +34,7 @@ function isFile(p) {
   }
 }
 
+/** @param {string} root @returns {string | null} */
 function gitDirOf(root) {
   const marker = path.join(root, '.git');
   try {
@@ -40,8 +43,9 @@ function gitDirOf(root) {
     if (st.isFile()) {
       const body = fs.readFileSync(marker, 'utf8');
       const match = /^gitdir:\s*(.+)$/m.exec(body);
-      if (!match) return null;
-      const dir = match[1].trim();
+      const captured = match && match[1];
+      if (!captured) return null;
+      const dir = captured.trim();
       return path.isAbsolute(dir) ? dir : path.resolve(root, dir);
     }
   } catch {
@@ -50,6 +54,7 @@ function gitDirOf(root) {
   return null;
 }
 
+/** @param {string | null} gitDir @returns {string | null} */
 function gitCommonDir(gitDir) {
   if (!gitDir) return null;
   const marker = path.join(gitDir, 'commondir');
@@ -63,6 +68,7 @@ function gitCommonDir(gitDir) {
   }
 }
 
+/** @param {string | null} gitDir @returns {boolean} */
 function readGitHubRemote(gitDir) {
   const common = gitCommonDir(gitDir);
   if (!common) return false;
@@ -76,6 +82,7 @@ function readGitHubRemote(gitDir) {
   }
 }
 
+/** @param {string} root @returns {number} */
 function countPullRequestWorkflows(root) {
   const dir = path.join(root, '.github', 'workflows');
   if (!isDir(dir)) return 0;
@@ -98,7 +105,10 @@ function countPullRequestWorkflows(root) {
   return count;
 }
 
-/** Read-only inspection of git metadata and existing pull-request workflows. */
+/**
+ * @param {string} root
+ * @returns {{ hasGit: boolean, githubRemote: boolean, hasWorkflowsDir: boolean, pullRequestWorkflows: number, workflowExists: boolean }}
+ */
 export function inspectTarget(root) {
   const gitDir = gitDirOf(root);
   return {
@@ -110,6 +120,7 @@ export function inspectTarget(root) {
   };
 }
 
+/** @returns {string} */
 export function renderWorkflow() {
   return [
     'name: said-vs-done',
@@ -137,16 +148,26 @@ export function renderWorkflow() {
   ].join('\n');
 }
 
+/**
+ * @param {string[]} argv
+ * @returns {string[]}
+ */
 function unknownInitFlags(argv) {
+  /** @type {string[]} */
   const unknown = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
+    if (a === undefined) continue;
     if (a === '--lang') { i++; continue; }
     if (a.startsWith('-') && !KNOWN_INIT_FLAGS.has(a)) unknown.push(a);
   }
   return unknown;
 }
 
+/**
+ * @param {{ hasGit: boolean, githubRemote: boolean, pullRequestWorkflows: number }} info
+ * @returns {void}
+ */
 function printInspection(info) {
   if (!info.hasGit) console.error(t('initNoGit'));
   else if (!info.githubRemote) console.error(t('initNoGithubRemote'));
@@ -160,6 +181,11 @@ function printInspection(info) {
  * Run `said-vs-done init`. Returns the process exit code.
  * Inspection never writes. `--dry-run` prints YAML to stdout only.
  */
+/**
+ * @param {string[]} argv
+ * @param {string} [cwd]
+ * @returns {number}
+ */
 export function runInit(argv, cwd = process.cwd()) {
   if (argv.includes('--help') || argv.includes('-h')) {
     console.log(t('initHelp'));
@@ -168,7 +194,7 @@ export function runInit(argv, cwd = process.cwd()) {
 
   const unknown = unknownInitFlags(argv);
   if (unknown.length) {
-    console.error(t('initUnknownFlag', unknown[0]));
+    console.error(t('initUnknownFlag', unknown[0] ?? ''));
     return 2;
   }
 

@@ -100,6 +100,7 @@ export const EDGE_FORMS = ['passive', 'subject', 'nominal'];
 // So the boundary is stated explicitly, over the letters these four languages
 // actually use. Lookbehind needs Node 18, which package.json already requires.
 const LETTER = 'A-Za-z0-9ĄĆĘŁŃÓŚŹŻąćęłńóśźżÄÖÜäöüßÁÉÍÓÚÜÑáéíóúüñÀÂÇÈÉÊËÎÏÔÛÙàâçèéêëîïôûù';
+/** @param {string} body */
 const bounded = (body) => new RegExp('(?<![' + LETTER + '])(?:' + body + ')(?![' + LETTER + '])', 'giu');
 
 /**
@@ -114,6 +115,7 @@ const bounded = (body) => new RegExp('(?<![' + LETTER + '])(?:' + body + ')(?!['
  * which is the opposite of what it says. Listing bare `geben` at all was the
  * mistake: on its own it is "give", and it belongs to no area in particular.
  */
+/** @param {string[]} words */
 const anyOf = (words) =>
   [...words]
     .sort((a, b) => b.length - a.length)
@@ -447,11 +449,19 @@ export const NOT_A_QUANTITY = {
  * The numbers a promise commits its code to: durations only, and not the two
  * idioms above. Returns strings, because they are matched against source text.
  */
+/**
+ * @param {string} sentence
+ * @param {string | null | undefined} lang
+ * @returns {string[]}
+ */
 export function quantities(sentence, lang) {
-  const re = DURATION[lang];
+  const durations = /** @type {Record<string, RegExp>} */ (DURATION);
+  const guards = /** @type {Record<string, RegExp>} */ (NOT_A_QUANTITY);
+  const re = lang ? durations[lang] : undefined;
   if (!re) return [];
-  const guard = NOT_A_QUANTITY[lang];
+  const guard = lang ? guards[lang] : undefined;
   const text = String(sentence || '');
+  /** @type {Set<string>} */
   const out = new Set();
   re.lastIndex = 0;
   let m;
@@ -471,6 +481,7 @@ export function quantities(sentence, lang) {
 // other three become one regex per area over their verb forms, and the person
 // is checked separately by the matcher.
 function compilePolish() {
+  /** @type {{ area: string, form: string, tier: string, re: RegExp }[]} */
   const out = [];
   for (const [area, forms] of Object.entries(PL))
     for (const [form, words] of Object.entries(forms))
@@ -478,6 +489,7 @@ function compilePolish() {
   return out;
 }
 
+/** @param {Record<string, string[]>} table */
 function compileSubjectLanguage(table) {
   return Object.entries(table).map(([area, words]) => ({ area, re: bounded(anyOf(words)) }));
 }
@@ -560,6 +572,10 @@ const HINTS = {
  * a translation table is keyed by language; this is for a string hard-coded in
  * JavaScript, where nothing says.
  */
+/**
+ * @param {unknown} text
+ * @returns {string | null}
+ */
 export function guessLanguage(text) {
   const s = String(text || '');
   if (s.trim().length < 8) return null;
@@ -578,23 +594,42 @@ export function guessLanguage(text) {
 
 // ---------------------------------------------------------------- recognition
 
+/**
+ * @param {string} text
+ * @param {number} index
+ * @param {string} matched
+ * @param {string} lang
+ */
 function isNegated(text, index, matched, lang) {
+  const negation = /** @type {Record<string, RegExp>} */ (NEGATION);
+  const after = /** @type {Record<string, number>} */ (NEGATION_AFTER);
+  const rule = negation[lang];
+  if (!rule) return false;
   const from = Math.max(0, index - NEGATION_WINDOW);
-  if (NEGATION[lang].test(text.slice(from, index))) return true;
+  if (rule.test(text.slice(from, index))) return true;
   // INSIDE THE MATCH TOO, for the same reason the subject can be there: a
   // German separable verb brackets its own negation. "geben wir nicht weiter"
   // is one match containing the `nicht`, and reading only the edges recorded a
   // promise to pass data on where the sentence promises the opposite.
-  if (NEGATION[lang].test(matched)) return true;
-  const ahead = NEGATION_AFTER[lang];
+  if (rule.test(matched)) return true;
+  const ahead = after[lang];
   if (!ahead) return false;
   const start = index + matched.length;
-  return NEGATION[lang].test(text.slice(start, start + ahead));
+  return rule.test(text.slice(start, start + ahead));
 }
 
+/**
+ * @param {string} text
+ * @param {string} lang
+ * @returns {import('./types.mjs').Qualifiers}
+ */
 function qualifiersIn(text, lang) {
-  const time = [...new Set((text.match(QUALIFIERS.time[lang]) || []).map(s => s.trim()))];
-  const totality = [...new Set((text.match(QUALIFIERS.totality[lang]) || []).map(s => s.trim()))];
+  const timeTable = /** @type {Record<string, RegExp>} */ (QUALIFIERS.time);
+  const totalityTable = /** @type {Record<string, RegExp>} */ (QUALIFIERS.totality);
+  const timeRe = timeTable[lang];
+  const totalityRe = totalityTable[lang];
+  const time = [...new Set(((timeRe && text.match(timeRe)) || []).map(s => s.trim()))];
+  const totality = [...new Set(((totalityRe && text.match(totalityRe)) || []).map(s => s.trim()))];
   return { time, totality };
 }
 
@@ -602,6 +637,11 @@ function qualifiersIn(text, lang) {
 // code examples in questions and answers" names a kind of writing, not a
 // promise to reply. The verb list still holds `answers`, so the matcher has
 // to look at the words immediately before it.
+/**
+ * @param {string} text
+ * @param {RegExpExecArray} m
+ * @param {string} lang
+ */
 function nounAnswers(text, m, lang) {
   return lang === 'en'
     && /^answers$/i.test(m[0].trim())
@@ -611,9 +651,9 @@ function nounAnswers(text, m, lang) {
 /**
  * Every promise in one sentence.
  *
- * @param sentence  one sentence of client-facing text, already stripped of markup
- * @param lang      'pl' | 'en' | 'de' | 'es'; when omitted it is guessed
- * @returns array of { area, form, tier, match, index, negated, qualifiers, lang }
+ * @param {string} sentence
+ * @param {string} [lang]
+ * @returns {import('./types.mjs').PromiseHit[]}
  *
  * A sentence can hold more than one: "usuwamy nagrania i nie przechowujemy
  * kopii" is two promises in two areas, and collapsing them to one would lose
@@ -622,35 +662,49 @@ function nounAnswers(text, m, lang) {
 export function recognise(sentence, lang) {
   const text = String(sentence || '');
   const L = lang || guessLanguage(text);
-  if (!L || !TABLES[L]) return [];
+  const tables = /** @type {Record<string, { inflected?: { area: string, form: string, tier: string, re: RegExp }[], verbs?: { area: string, re: RegExp }[] }>} */ (TABLES);
+  const edges = /** @type {Record<string, { area: string, form: string, re: RegExp }[]>} */ (EDGE);
+  if (!L || !tables[L]) return [];
 
   const quals = qualifiersIn(text, L);
+  /** @type {import('./types.mjs').PromiseHit[]} */
   const raw = [];
+  /**
+   * @param {{ area: string }} rule
+   * @param {RegExpExecArray} m
+   * @param {string} form
+   * @param {string} tier
+   */
   const add = (rule, m, form, tier) => raw.push({
     lang: L, area: rule.area, form, tier,
     match: m[0].trim(), index: m.index, end: m.index + m[0].length,
     negated: isNegated(text, m.index, m[0], L), qualifiers: quals,
   });
 
+  /**
+   * @param {{ re: RegExp }} rule
+   * @param {(rule: { area: string, form?: string, re: RegExp }, m: RegExpExecArray) => void} handle
+   */
   const scan = (rule, handle) => {
     rule.re.lastIndex = 0;
     let m;
     while ((m = rule.re.exec(text)) !== null) {
-      handle(rule, m);
+      handle(/** @type {{ area: string, form?: string, re: RegExp }} */ (rule), m);
       if (m[0].length === 0) rule.re.lastIndex++;   // a zero-width match would spin here
     }
   };
 
   if (L === 'pl') {
-    for (const rule of TABLES.pl.inflected) scan(rule, (r, m) => add(r, m, r.form, 'sure'));
+    for (const rule of TABLES.pl.inflected) scan(rule, (r, m) => add(r, m, r.form || 'sure', 'sure'));
   } else {
-    for (const rule of TABLES[L].verbs) scan(rule, (r, m) => {
+    const verbs = tables[L] && tables[L].verbs ? tables[L].verbs : [];
+    for (const rule of verbs) scan(rule, (r, m) => {
       const form = subjectForm(text, m.index, m[0], L);
       if (form && nounAnswers(text, m, L)) return; // "questions and answers" is a noun, not a reply
       if (form) add(r, m, form, 'sure');           // a verb with nobody behind it is not a promise
     });
   }
-  for (const rule of EDGE[L] || []) scan(rule, (r, m) => add(r, m, r.form, 'edge'));
+  for (const rule of edges[L] || []) scan(rule, (r, m) => add(r, m, r.form || 'edge', 'edge'));
 
   // ------------------------------------------------------------- overlaps
   //
@@ -674,6 +728,7 @@ export function recognise(sentence, lang) {
     (b.end - b.index) - (a.end - a.index) ||
     a.index - b.index);
 
+  /** @type {import('./types.mjs').PromiseHit[]} */
   const kept = [];
   for (const h of raw) {
     const clash = kept.some(k => k.area === h.area && h.index < k.end && k.index < h.end);
@@ -692,6 +747,13 @@ export function recognise(sentence, lang) {
  * löschen wir nicht". Searching only backwards from the verb found the first
  * and missed the second, which is the shape most German privacy copy uses.
  * English looks backwards only: "we delete", never "delete we".
+ */
+/**
+ * @param {string} text
+ * @param {number} index
+ * @param {string} matched
+ * @param {string} lang
+ * @returns {string | null}
  */
 function subjectForm(text, index, matched, lang) {
   if (lang === 'es') {
@@ -752,34 +814,44 @@ function subjectForm(text, index, matched, lang) {
   // bare verb in English and German, so the verb alone cannot tell them from a
   // statement of what will happen. "I have to send" describes a predicament;
   // "I send" promises. Only the second is binding.
-  if (MODAL[lang] && MODAL[lang].test(before)) return null;
+  const modal = /** @type {Record<string, RegExp>} */ (MODAL);
+  const subjectRe = /** @type {Record<string, RegExp>} */ (SUBJECT);
+  const tenseTable = /** @type {Record<string, { future: RegExp, past: RegExp }>} */ (TENSE);
+  if (modal[lang] && modal[lang].test(before)) return null;
 
-  SUBJECT[lang].lastIndex = 0;
-  const beforeSubjects = before.match(SUBJECT[lang]) || [];
-  const afterSubjects = after.match(SUBJECT[lang]) || [];
+  const subjects = subjectRe[lang];
+  const tenses = tenseTable[lang];
+  if (!subjects || !tenses) return null;
+  subjects.lastIndex = 0;
+  const beforeSubjects = before.match(subjects) || [];
+  const afterSubjects = after.match(subjects) || [];
   // THE SUBJECT CAN BE INSIDE THE MATCH. A German separable verb brackets the
   // clause — "Ihre Daten geben WIR nicht weiter" — so the span from `geben` to
   // `weiter` swallows the pronoun whole. Looking only before and after the
   // match found nothing and dropped the sentence, which is how the single most
   // important promise in a privacy policy went missing while the same sentence
   // written as "Wir geben nichts weiter" was found.
-  const insideSubjects = matched.match(SUBJECT[lang]) || [];
+  const insideSubjects = matched.match(subjects) || [];
   const subject = beforeSubjects[beforeSubjects.length - 1] || insideSubjects[0] || afterSubjects[0];
   if (!subject) return null;
 
   const singular = /^(i|ich)$/i.test(subject);
   const window = before + ' ' + after;
-  const tense = TENSE[lang].future.test(window) ? 'will'
-    : TENSE[lang].past.test(window) ? 'did'
+  const tense = tenses.future.test(window) ? 'will'
+    : tenses.past.test(window) ? 'did'
       : 'now';
   return (singular ? 'i-' : 'we-') + tense;
 }
 
 /** The strongest promise in a sentence: `sure` beats `edge`, earlier beats later. */
+/**
+ * @param {import('./types.mjs').PromiseHit[] | null | undefined} hits
+ * @returns {import('./types.mjs').PromiseHit | null}
+ */
 export function strongest(hits) {
   if (!hits || hits.length === 0) return null;
   const sure = hits.filter(h => h.tier === 'sure');
-  return (sure.length ? sure : hits)[0];
+  return (sure.length ? sure : hits)[0] ?? null;
 }
 
 /**
@@ -788,8 +860,9 @@ export function strongest(hits) {
  * two look identical in a total.
  */
 export function lexiconSize() {
+  /** @param {Record<string, unknown>} t */
   const count = (t) => Object.values(t).reduce((n, v) =>
-    n + (Array.isArray(v) ? v.length : Object.values(v).reduce((k, w) => k + w.length, 0)), 0);
+    n + (Array.isArray(v) ? v.length : (v && typeof v === 'object' ? Object.values(v).reduce((k, w) => k + (Array.isArray(w) ? w.length : 0), 0) : 0)), 0);
   return {
     pl: count(PL), en: count(EN), de: count(DE), es: count(ES),
     edge: Object.values(EDGE).reduce((n, v) => n + v.length, 0),

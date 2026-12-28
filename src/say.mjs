@@ -18,19 +18,24 @@ import { summaryOf, summaryOfSay, exitCodeFor } from './summary.mjs';
 import { noSourcesIn } from './population.mjs';
 
 const argv = process.argv.slice(2);
-const ROOT = argv[0];
+const ROOT = argv[0] ?? '';
 const flag = makeFlag(argv);
-const TOP = +flag('top', 40);
+const TOP = Number(flag('top', 40) ?? 40);
 const TIER = String(flag('tier', 'all'));
 const AREA = flag('area', null);
 
 const cfg = loadConfig(argv, ROOT);
 
-/** Everything stage one knows, as data. `done` and the tests both call this. */
+/**
+ * @param {string} root
+ * @param {import('./types.mjs').Config} cfg
+ * @returns {import('./types.mjs').ScanResult}
+ */
 export function findPromises(root, cfg) {
   const collected = collect(root, cfg);
   const { rows, unknown } = sentenceRows(collected);
 
+  /** @type {(import('./types.mjs').SentenceRow & import('./types.mjs').PromiseHit)[]} */
   const found = [];
   // SENTENCES LOOKED AT AND SET ASIDE, counted here rather than derived later.
   // `sentences - promises` would have been wrong twice over: promises are
@@ -49,12 +54,15 @@ export function findPromises(root, cfg) {
   // project makes five hundred promises when it makes a few hundred. The
   // occurrences are kept as a number, because "said on 40 pages" is worth
   // knowing when the promise turns out to be unkept.
+  /** @param {string} s */
   const norm = s => s.toLowerCase().replace(/\s+/g, ' ').trim();
+  /** @type {Map<string, import('./types.mjs').PromiseRecord>} */
   const distinct = new Map();
   for (const p of found) {
     const k = [p.lang, p.area, p.form, norm(p.sentence)].join('|');
     if (!distinct.has(k)) distinct.set(k, { ...p, occurrences: 0, files: [] });
     const d = distinct.get(k);
+    if (!d) continue;
     d.occurrences++;
     if (!d.files.includes(p.file)) d.files.push(p.file);
   }
@@ -70,7 +78,10 @@ export function findPromises(root, cfg) {
   };
 }
 
-/** Snapshot shape, shared with `done` so a diff can compare like with like. */
+/**
+ * @param {import('./types.mjs').PromiseRecord[]} promises
+ * @returns {import('./types.mjs').Finding[]}
+ */
 export function toFindings(promises) {
   return promises.map(p => ({
     rule: p.area,
@@ -159,9 +170,14 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   });
 
   const lex = lexiconSize();
+  /**
+   * @param {import('./types.mjs').PromiseRecord[]} rows
+   * @param {'lang' | 'area' | 'form'} key
+   */
   const tally = (rows, key) => {
+    /** @type {Map<string, number>} */
     const m = new Map();
-    for (const r of rows) m.set(r.meta ? r.meta[key] : r[key], (m.get(r.meta ? r.meta[key] : r[key]) || 0) + 1);
+    for (const r of rows) m.set(String(r[key]), (m.get(String(r[key])) || 0) + 1);
     return [...m.entries()].sort((a, b) => b[1] - a[1]).map(([k, v]) => k + '=' + v).join('  ');
   };
 
@@ -179,11 +195,14 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   console.log('');
 
   for (const f of w.toShow.slice(0, TOP)) {
-    console.log('  ' + f.meta.tier.padEnd(5) + f.label);
-    console.log('        ' + f.file + ':' + f.line + (f.meta.key ? '  key=' + f.meta.key : '') +
-      (f.meta.occurrences > 1 ? '  x' + f.meta.occurrences : '') +
-      (f.meta.time.length ? '  time=' + f.meta.time.join(',') : '') +
-      (f.meta.totality.length ? '  all=' + f.meta.totality.join(',') : ''));
+    const meta = f.meta || {};
+    const time = Array.isArray(meta.time) ? meta.time : [];
+    const totality = Array.isArray(meta.totality) ? meta.totality : [];
+    console.log('  ' + String(meta.tier ?? '').padEnd(5) + f.label);
+    console.log('        ' + f.file + ':' + f.line + (meta.key ? '  key=' + meta.key : '') +
+      (Number(meta.occurrences) > 1 ? '  x' + meta.occurrences : '') +
+      (time.length ? '  time=' + time.join(',') : '') +
+      (totality.length ? '  all=' + totality.join(',') : ''));
   }
   if (w.toShow.length > TOP) console.log('  ... and ' + (w.toShow.length - TOP) + ' more');
 

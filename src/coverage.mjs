@@ -108,6 +108,7 @@ const BUNDLE_LINE = 2000;   // a line this long is generated, not written
 // `pg_cron`) needs no such help, because it has no innocent reading.
 const DATA_CONTEXT = /\b(supabase|\.rpc\(|\.from\(|table|query|sql|db\b|database|row|record|localStorage|sessionStorage|indexedDB|storage|ticket|account|user|subscription|review|session|file|dir|path)\b/i;
 
+/** @type {Record<string, import('./types.mjs').WitnessSpec>} */
 export const WITNESSES = {
   deletion: {
     // SQL ON ITS OWN IS A VENUE. The first table demanded a client library —
@@ -190,22 +191,25 @@ export const WITNESSES = {
 const HITS_PER_FILE = 20;
 
 /**
- * @param roots     one path, or several. SEVERAL IS THE NORMAL CASE.
- * @param explicit  were these roots named by the caller (`--code`), or defaulted
- *                  to the directory the promises came from? The answer changes
- *                  what a missing witness is allowed to mean, so it travels with
- *                  the index rather than being re-derived by whoever reports.
+ * @param {string | string[]} roots
+ * @param {{ explicit?: boolean, textRoot?: string | null }} [opts]
+ * @returns {import('./types.mjs').CodeIndex}
  */
 export function indexCode(roots, { explicit = false, textRoot = null } = {}) {
   const list = (Array.isArray(roots) ? roots : [roots]).filter(Boolean);
+  /** @type {{ file: string, why: string }[]} */
   const skipped = [];
+  /** @type {import('./types.mjs').CodeRoot[]} */
   const perRoot = [];
 
+  /** @type {Record<string, { venue: import('./types.mjs').WitnessHit[], witness: import('./types.mjs').WitnessHit[], violation: import('./types.mjs').WitnessHit[] }>} */
   const hits = {};                       // area -> { venue:[], witness:[], violation:[] }
   for (const area of Object.keys(WITNESSES)) hits[area] = { venue: [], witness: [], violation: [] };
 
   for (const root of list) {
+    /** @type {string[]} */
     const files = [];
+    /** @param {string} dir */
     const walk = (dir) => {
       let entries;
       try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
@@ -234,12 +238,13 @@ export function indexCode(roots, { explicit = false, textRoot = null } = {}) {
       const rel = label + '/' + path.relative(root, f).replace(/\\/g, '/');
 
       for (const [area, spec] of Object.entries(WITNESSES)) {
-        for (const kind of ['venue', 'witness', 'violation']) {
+        for (const kind of /** @type {const} */ (['venue', 'witness', 'violation'])) {
           const re = spec[kind];
           if (!re) continue;
           let found = 0;
           for (let i = 0; i < lines.length && found < HITS_PER_FILE; i++) {
             const line = lines[i];
+            if (line === undefined) continue;
             // COMMENTS ARE NOT EVIDENCE. A support module documented a "90-day
             // retention period" in its header comment and implements none of
             // it; counting that line as a witness would have marked the
@@ -253,7 +258,9 @@ export function indexCode(roots, { explicit = false, textRoot = null } = {}) {
               spec.weak.test(line) && DATA_CONTEXT.test(line);
             if (!strong && !weak) continue;
 
-            hits[area][kind].push({
+            const bucket = hits[area];
+            if (!bucket) continue;
+            bucket[kind].push({
               root: label, file: rel, line: i + 1,
               text: line.trim().slice(0, 160),
               // THE NUMBER IS RARELY ON THE VERB'S LINE. A statement is written
@@ -296,22 +303,25 @@ export function indexCode(roots, { explicit = false, textRoot = null } = {}) {
 // eleven false alarms the accuracy measurement turned up — see `quantities` in
 // promise.mjs for the list and the reasoning. It also produced both true
 // findings, which is why the rule was narrowed rather than removed.
+/** @param {{ sentence?: string, lang?: string }} promise */
 function numbersIn(promise) {
-  return quantities(promise.sentence, promise.lang);
+  return quantities(promise.sentence ?? '', promise.lang);
 }
 
+/**
+ * @param {import('./types.mjs').CodeIndex} index
+ * @param {string} area
+ * @param {string[]} numbers
+ */
 function numberWitness(index, area, numbers) {
   if (!numbers.length) return null;
   const re = new RegExp('\\b(' + numbers.join('|') + ')\\b');
-  return index.hits[area].witness.find(h => re.test(h.context || h.text)) || null;
+  const bucket = index.hits[area];
+  if (!bucket) return null;
+  return bucket.witness.find(h => re.test(h.context || h.text)) || null;
 }
 
 // ---------------------------------------------------------------- the judgement
-/**
- * @param promise  a `sure` promise from stage one: { area, negated, sentence, qualifiers }
- * @param index    the result of indexCode()
- * @returns { verdict, why, evidence[], numbers[] }
- */
 // A VERDICT IS ONLY AS WIDE AS WHAT WAS SEARCHED, and this is the correction
 // that matters most in this file.
 //
@@ -333,11 +343,17 @@ function numberWitness(index, area, numbers) {
 // in a two-repository project the wrong one. Every `no-witness` from such a run
 // is marked `scopeUnset`, and a report that ignores the mark is a report that
 // repeats the false alarm.
+/** @param {import('./types.mjs').CodeIndex} index */
 function caveat(index) {
   return index.explicit ? null : 'scopeUnset';
 }
 
+/**
+ * @param {string} root
+ * @param {(p: string, base: string) => void} visit
+ */
 function walkRoot(root, visit) {
+  /** @param {string} dir */
   const walk = (dir) => {
     let entries;
     try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
@@ -351,6 +367,7 @@ function walkRoot(root, visit) {
   walk(root);
 }
 
+/** @param {string} candidate @returns {string | null} */
 function existingFile(candidate) {
   try {
     return fs.existsSync(candidate) && fs.statSync(candidate).isFile() ? candidate : null;
@@ -359,6 +376,11 @@ function existingFile(candidate) {
   }
 }
 
+/**
+ * @param {{ file?: string }} promise
+ * @param {import('./types.mjs').CodeIndex} index
+ * @returns {string | null}
+ */
 function promiseSourcePath(promise, index) {
   const rel = String(promise.file || '').replace(/\\/g, '/');
   if (!rel) return null;
@@ -386,22 +408,26 @@ const NAME_STOP = /^(the|a|an|this|that|these|those|our|its|their|his|her|my|you
 // was still in the code.
 const FIELD_WORD = /\b(field|property|key)\b/i;
 
+/** @param {unknown} text @returns {string | null} */
 function backtickedFieldName(text) {
   const tick = /`([A-Za-z_$][\w$.-]*)`\s+(?:field|property|key)\b/i.exec(String(text || ''));
-  return tick ? tick[1] : null;
+  return tick && tick[1] ? tick[1] : null;
 }
 
+/** @param {unknown} text @returns {string | null} */
 function soleBacktickedName(text) {
-  const ticks = [...String(text || '').matchAll(/`([A-Za-z_$][\w$.-]*)`/g)].map(m => m[1]);
-  return ticks.length === 1 ? ticks[0] : null;
+  const ticks = [...String(text || '').matchAll(/`([A-Za-z_$][\w$.-]*)`/g)].map(m => m[1]).filter(Boolean);
+  return ticks.length === 1 ? ticks[0] ?? null : null;
 }
 
+/** @param {string} plain */
 function headingCanNameField(plain) {
   // A LONE BACKTICK IS THE FIELD only when the heading is about a removal
   // or about a field. "## Notes about `cache`" is neither.
   return FIELD_WORD.test(plain) || /\b(removed|dropped|deleted)\b/i.test(plain);
 }
 
+/** @param {unknown} line @returns {string | null} */
 function nameFromHeading(line) {
   const plain = String(line || '').replace(/[*_]/g, '');
   const tick = backtickedFieldName(plain) || (headingCanNameField(plain) ? soleBacktickedName(plain) : null);
@@ -409,30 +435,45 @@ function nameFromHeading(line) {
   const re = /\b([A-Za-z_$][\w$.-]*)\s+(?:field|property|key)\b/ig;
   let m;
   while ((m = re.exec(plain)) !== null) {
-    if (!NAME_STOP.test(m[1])) return m[1];
+    if (m[1] && !NAME_STOP.test(m[1])) return m[1];
   }
   return null;
 }
 
+/**
+ * @param {{ file?: string, line?: number, sentence?: string }} promise
+ * @param {import('./types.mjs').CodeIndex} index
+ * @returns {string[] | null}
+ */
 function sourceLines(promise, index) {
   const file = promiseSourcePath(promise, index);
   if (!file) return null;
   try { return fs.readFileSync(file, 'utf8').split(/\r?\n/); } catch { return null; }
 }
 
+/**
+ * @param {string[]} lines
+ * @param {number} lineNo
+ */
 function paragraphAround(lines, lineNo) {
   const start = Math.min(lines.length, Math.max(0, (lineNo || 1) - 1));
   let from = start;
-  while (from > 0 && lines[from - 1].trim() !== '') from--;
+  while (from > 0 && (lines[from - 1] ?? '').trim() !== '') from--;
   let to = start;
-  while (to + 1 < lines.length && lines[to + 1].trim() !== '') to++;
+  while (to + 1 < lines.length && (lines[to + 1] ?? '').trim() !== '') to++;
   return lines.slice(from, to + 1).join('\n');
 }
 
+/**
+ * @param {string[]} lines
+ * @param {number} lineNo
+ * @returns {string | null}
+ */
 function nearestHeading(lines, lineNo) {
   const start = Math.min(lines.length, Math.max(0, (lineNo || 1) - 1));
   for (let i = start; i >= 0; i--) {
-    if (/^\s{0,3}#{1,6}\s/.test(lines[i])) return lines[i];
+    const line = lines[i];
+    if (line !== undefined && /^\s{0,3}#{1,6}\s/.test(line)) return line;
   }
   return null;
 }
@@ -442,6 +483,11 @@ function nearestHeading(lines, lineNo) {
 // "## Dropped the browser field" is about `browser`, and that name is what
 // package.json can still be asked about. Markdown collection strips backticks
 // from the sentence, so the source paragraph is read as well.
+/**
+ * @param {{ sentence?: string, file?: string, line?: number }} promise
+ * @param {import('./types.mjs').CodeIndex} index
+ * @returns {string | null}
+ */
 function removedName(promise, index) {
   const sentence = String(promise.sentence || '');
   // THE NAME HAS TO SIT NEXT TO field, property, OR key. The first backtick
@@ -454,45 +500,63 @@ function removedName(promise, index) {
   // THE FIRST BACKTICK IN THE PARAGRAPH IS NOT ALWAYS THE FIELD. Markdown
   // stores the paragraph start as the line, so an earlier code span such as
   // `docs` would otherwise hide the heading that actually names the field.
-  const fromSource = backtickedFieldName(paragraphAround(lines, promise.line));
+  const fromSource = backtickedFieldName(paragraphAround(lines, promise.line ?? 1));
   if (fromSource) return fromSource;
-  const heading = nearestHeading(lines, promise.line);
+  const heading = nearestHeading(lines, promise.line ?? 1);
   return heading ? nameFromHeading(heading) : null;
 }
 
+/**
+ * @param {{ sentence?: string, file?: string, line?: number }} promise
+ * @param {import('./types.mjs').CodeIndex} index
+ */
 function aboutPackageField(promise, index) {
   const sentence = String(promise.sentence || '');
   if (FIELD_WORD.test(sentence)) return true;
   const lines = sourceLines(promise, index);
   if (!lines) return false;
-  if (FIELD_WORD.test(paragraphAround(lines, promise.line))) return true;
-  const heading = nearestHeading(lines, promise.line);
+  if (FIELD_WORD.test(paragraphAround(lines, promise.line ?? 1))) return true;
+  const heading = nearestHeading(lines, promise.line ?? 1);
   return !!(heading && FIELD_WORD.test(heading));
 }
 
+/** @param {string} rel */
 function skipManifest(rel) {
   return /(^|\/)(examples|fixtures|tests?)(\/|$)/i.test(rel);
 }
 
+/**
+ * @param {string} src
+ * @param {string} name
+ * @returns {{ unreadable: true } | { line: number, text: string, indent: number } | null}
+ */
 function topLevelKeyHit(src, name) {
+  /** @type {unknown} */
   let pkg;
   try { pkg = JSON.parse(src); } catch { return { unreadable: true }; }
   if (!pkg || typeof pkg !== 'object' || Array.isArray(pkg)) return { unreadable: true };
   if (!Object.prototype.hasOwnProperty.call(pkg, name)) return null;
   const re = new RegExp('"' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '"\\s*:');
   const lines = src.split(/\r?\n/);
+  /** @type {{ line: number, text: string, indent: number } | null} */
   let best = null;
   for (let i = 0; i < lines.length; i++) {
-    if (!re.test(lines[i])) continue;
-    const indent = (lines[i].match(/^\s*/) || [''])[0].length;
-    if (!best || indent < best.indent) best = { line: i + 1, text: lines[i].trim().slice(0, 160), indent };
+    const line = lines[i];
+    if (line === undefined || !re.test(line)) continue;
+    const indent = (line.match(/^\s*/) || [''])[0].length;
+    if (!best || indent < best.indent) best = { line: i + 1, text: line.trim().slice(0, 160), indent };
   }
   return best || { line: 1, text: '"' + name + '"', indent: 0 };
 }
 
+/**
+ * @param {import('./types.mjs').CodeIndex} index
+ * @param {{ sentence?: string, file?: string, line?: number }} promise
+ */
 function stillPresent(index, promise) {
   const name = removedName(promise, index);
   if (name == null) return null;
+  /** @type {{ root: import('./types.mjs').CodeRoot, file: string, rel: string }[]} */
   const manifests = [];
   for (const r of index.roots || []) {
     walkRoot(r.root, (p, base) => {
@@ -503,13 +567,14 @@ function stillPresent(index, promise) {
     });
   }
   if (!manifests.length) return null;
+  /** @type {import('./types.mjs').WitnessHit[]} */
   const left = [];
   let unreadable = false;
   for (const m of manifests) {
     let src;
     try { src = fs.readFileSync(m.file, 'utf8'); } catch { unreadable = true; continue; }
     const hit = topLevelKeyHit(src, name);
-    if (hit && hit.unreadable) { unreadable = true; continue; }
+    if (hit && 'unreadable' in hit) { unreadable = true; continue; }
     if (!hit) continue;
     left.push({
       file: m.root.label + '/' + m.rel,
@@ -530,11 +595,16 @@ function stillPresent(index, promise) {
 // the delay; `default-days: 7` inside the cooldown block of
 // `.github/dependabot.yml` is the witness. A `delay: 7` in a workflow file
 // is not that setting.
+/**
+ * @param {import('./types.mjs').CodeIndex} index
+ * @param {string[]} numbers
+ */
 function delayWitness(index, numbers) {
   if (!numbers.length) return null;
   const dependabot = /(^|\/)\.github\/dependabot\.ya?ml$/i;
   const valueRe = /\b(?:default-days|cooldown)\b\s*:\s*['"]?(\d+)/i;
   for (const r of index.roots || []) {
+    /** @type {string[]} */
     const files = [];
     walkRoot(r.root, (p) => {
       const rel = path.relative(r.root, p).replace(/\\/g, '/');
@@ -546,30 +616,38 @@ function delayWitness(index, numbers) {
       try { src = fs.readFileSync(f, 'utf8'); } catch { continue; }
       const lines = src.split(/\r?\n/);
       const rel = r.label + '/' + relPath;
+      /** @type {number | null} */
       let blockIndent = null;
       for (let i = 0; i < lines.length; i++) {
-        if (/^\s*(#|\/\/)/.test(lines[i]) || lines[i].trim() === '') continue;
-        const indent = (lines[i].match(/^\s*/) || [''])[0].length;
+        const line = lines[i];
+        if (line === undefined) continue;
+        if (/^\s*(#|\/\/)/.test(line) || line.trim() === '') continue;
+        const indent = (line.match(/^\s*/) || [''])[0].length;
         if (blockIndent != null && indent <= blockIndent) blockIndent = null;
-        const start = /^(\s*)cooldown\s*:/i.exec(lines[i]);
+        const start = /^(\s*)cooldown\s*:/i.exec(line);
         if (start) {
-          blockIndent = start[1].length;
-          const inline = valueRe.exec(lines[i]);
-          if (inline && numbers.includes(inline[1])) {
-            return { file: rel, line: i + 1, text: lines[i].trim().slice(0, 160) };
+          blockIndent = (start[1] ?? '').length;
+          const inline = valueRe.exec(line);
+          if (inline && inline[1] && numbers.includes(inline[1])) {
+            return { file: rel, line: i + 1, text: line.trim().slice(0, 160) };
           }
           continue;
         }
         if (blockIndent == null) continue;
-        const m = valueRe.exec(lines[i]);
-        if (!m || !numbers.includes(m[1])) continue;
-        return { file: rel, line: i + 1, text: lines[i].trim().slice(0, 160) };
+        const m = valueRe.exec(line);
+        if (!m || !m[1] || !numbers.includes(m[1])) continue;
+        return { file: rel, line: i + 1, text: line.trim().slice(0, 160) };
       }
     }
   }
   return null;
 }
 
+/**
+ * @param {{ area: string, negated?: boolean, sentence?: string, form?: string, file?: string, line?: number, lang?: string }} promise
+ * @param {import('./types.mjs').CodeIndex} index
+ * @returns {import('./types.mjs').Judgement}
+ */
 export function judge(promise, index) {
   const spec = WITNESSES[promise.area];
   const hits = index.hits[promise.area];
@@ -579,9 +657,10 @@ export function judge(promise, index) {
     return { verdict: 'elsewhere', why: 'noVenueDefined', evidence: [], numbers: [] };
   }
 
-  if (hits.venue.length === 0) {
+  if (!hits || hits.venue.length === 0) {
     return { verdict: 'elsewhere', why: 'noVenueInRepo', evidence: [], numbers: [], caveat: caveat(index), searched: index.roots.map(r => r.label) };
   }
+  const areaHits = hits;
 
   // ---- negated: absence proves nothing, so list what could break it
   if (promise.negated) {
@@ -590,14 +669,14 @@ export function judge(promise, index) {
     }
     return {
       verdict: 'inspect',
-      why: hits.violation.length ? 'counterWitnesses' : 'noCounterWitness',
-      evidence: hits.violation.slice(0, 8),
+      why: areaHits.violation.length ? 'counterWitnesses' : 'noCounterWitness',
+      evidence: areaHits.violation.slice(0, 8),
       numbers: [],
     };
   }
 
   // ---- affirmative: something must do the thing
-  if (hits.witness.length === 0) {
+  if (areaHits.witness.length === 0) {
     // A COMPLETED REMOVAL LEAVES NO LINE THAT PERFORMS IT. "we have removed
     // this field" is kept when the named field is gone from package.json, and
     // reported when it is still there. A missing name is not proof the field
@@ -607,7 +686,7 @@ export function judge(promise, index) {
     if (promise.area === 'deletion' && /^we-did$|^i-did$/.test(promise.form || '') && aboutPackageField(promise, index)) {
       const name = removedName(promise, index);
       if (name == null) {
-        return { verdict: 'no-witness', why: 'venueButNothingDoesIt', evidence: hits.venue.slice(0, 4), numbers: [], caveat: caveat(index), searched: index.roots.map(r => r.label) };
+        return { verdict: 'no-witness', why: 'venueButNothingDoesIt', evidence: areaHits.venue.slice(0, 4), numbers: [], caveat: caveat(index), searched: index.roots.map(r => r.label) };
       }
       const left = stillPresent(index, promise);
       if (left == null) {
@@ -618,7 +697,7 @@ export function judge(promise, index) {
       }
       return { verdict: 'no-witness', why: 'removedThingStillPresent', evidence: left.slice(0, 4), numbers: [], caveat: caveat(index), searched: index.roots.map(r => r.label) };
     }
-    return { verdict: 'no-witness', why: 'venueButNothingDoesIt', evidence: hits.venue.slice(0, 4), numbers: [], caveat: caveat(index), searched: index.roots.map(r => r.label) };
+    return { verdict: 'no-witness', why: 'venueButNothingDoesIt', evidence: areaHits.venue.slice(0, 4), numbers: [], caveat: caveat(index), searched: index.roots.map(r => r.label) };
   }
 
   const numbers = numbersIn(promise);
@@ -636,14 +715,14 @@ export function judge(promise, index) {
       // reported as a deletion.
       return {
         verdict: 'no-witness', why: 'witnessWithoutTheNumber',
-        evidence: hits.witness.slice(0, 6), numbers,
+        evidence: areaHits.witness.slice(0, 6), numbers,
         caveat: caveat(index), searched: index.roots.map(r => r.label),
       };
     }
     return { verdict: 'covered', why: 'witnessWithTheNumber', evidence: [withNumber], numbers, caveat: null, searched: index.roots.map(r => r.label) };
   }
 
-  return { verdict: 'covered', why: 'witness', evidence: hits.witness.slice(0, 3), numbers: [], caveat: null, searched: index.roots.map(r => r.label) };
+  return { verdict: 'covered', why: 'witness', evidence: areaHits.witness.slice(0, 3), numbers: [], caveat: null, searched: index.roots.map(r => r.label) };
 }
 
 export const VERDICTS = ['covered', 'no-witness', 'inspect', 'elsewhere'];

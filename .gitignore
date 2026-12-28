@@ -1,6 +1,7 @@
 # said-vs-done
 
 node_modules/
+.ci/typecheck/node_modules/
 
 # Secrets. The tool reads a project's client-facing text, and the projects it
 # is pointed at are real ones — an .env picked up from a scanned repository has

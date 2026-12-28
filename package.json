@@ -52,7 +52,8 @@
     "sarif": "node test/sarif.mjs",
     "cli": "node test/cli.mjs",
     "mcp": "node test/mcp.mjs",
-    "plugin": "node test/plugin.mjs"
+    "plugin": "node test/plugin.mjs",
+    "typecheck": "npm --prefix .ci/typecheck exec -- tsc -p tsconfig.json --noEmit --typeRoots .ci/typecheck/node_modules/@types"
   },
   "keywords": [
     "cli",

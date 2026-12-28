@@ -2,6 +2,7 @@
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
+import { isRecord } from './types.mjs';
 
 const require = createRequire(import.meta.url);
 const PKG = require('../package.json');
@@ -26,9 +27,11 @@ const HELP_ANCHOR_BY_RULE = {
   promise: 'rule-promise',
 };
 
+/** @param {unknown} ruleId @returns {string} */
 function helpUriFor(ruleId) {
   const raw = String(ruleId || '').replace(/^said-vs-done\//, '');
-  const anchor = HELP_ANCHOR_BY_RULE[raw] || 'rule-promise';
+  const table = /** @type {Record<string, string>} */ (HELP_ANCHOR_BY_RULE);
+  const anchor = table[raw] || 'rule-promise';
   return HELP_URI + '#' + anchor;
 }
 
@@ -63,6 +66,7 @@ const DESC_BY_RULE = {
   },
 };
 
+/** @param {{ name: string, full: string }} desc */
 function ruleHelp(desc) {
   return {
     text: desc.full,
@@ -70,6 +74,13 @@ function ruleHelp(desc) {
   };
 }
 
+/**
+ * @param {string} ruleId
+ * @param {string} file
+ * @param {number} line
+ * @param {string | undefined} anchor
+ * @returns {string}
+ */
 function fingerprintOf(ruleId, file, line, anchor) {
   return crypto.createHash('sha256')
     .update([ruleId, file, String(line || 1), anchor || ''].join('\x1f'))
@@ -77,6 +88,12 @@ function fingerprintOf(ruleId, file, line, anchor) {
     .slice(0, 16);
 }
 
+/**
+ * @param {string} filePath
+ * @param {string} rootDir
+ * @param {string} baseDir
+ * @returns {string}
+ */
 function toRelativeUri(filePath, rootDir, baseDir) {
   if (!filePath) return '';
   const abs = path.isAbsolute(filePath)
@@ -87,30 +104,33 @@ function toRelativeUri(filePath, rootDir, baseDir) {
 }
 
 /**
- * Build a valid SARIF 2.1.0 document from a said-vs-done snapshot.
- *
- * @param {{ detector?: string, root?: string, findings?: Array<object> }} snapshot
- * @param {{ version?: string, baseDir?: string }} [opts]
+ * @param {unknown} [snapshot]
+ * @param {{ version?: string, baseDir?: string, includeCovered?: boolean }} [opts]
  */
 export function buildSarif(snapshot = {}, opts = {}) {
+  const snap = isRecord(snapshot) ? snapshot : {};
   const version = opts.version || PKG.version;
-  const detector = snapshot.detector || 'done';
-  const rootDir = snapshot.root ? path.resolve(snapshot.root) : process.cwd();
+  const detector = typeof snap.detector === 'string' && snap.detector ? snap.detector : 'done';
+  const rootDir = typeof snap.root === 'string' && snap.root ? path.resolve(snap.root) : process.cwd();
   const baseDir = opts.baseDir ? path.resolve(opts.baseDir) : process.cwd();
-  const rawFindings = Array.isArray(snapshot.findings) ? snapshot.findings : [];
+  const rawFindings = Array.isArray(snap.findings) ? snap.findings.filter(isRecord) : [];
   const findings = opts.includeCovered
     ? rawFindings
-    : rawFindings.filter((f) => f && f.rule !== 'covered');
+    : rawFindings.filter((f) => f.rule !== 'covered');
 
+  /** @type {{ id: string, level: string, name: string, short: string, full: string, securitySeverity: string, tags: string[] }[]} */
   const usedRules = [];
+  /** @type {Map<string, number>} */
   const ruleIndexById = new Map();
+  const levelByRule = /** @type {Record<string, string>} */ (LEVEL_BY_RULE);
+  const descByRule = /** @type {Record<string, { name: string, short: string, full: string, securitySeverity: string, tags: string[] }>} */ (DESC_BY_RULE);
 
   const results = findings.map((f) => {
-    const rawRule = f.rule || 'promise';
+    const rawRule = typeof f.rule === 'string' && f.rule ? f.rule : 'promise';
     const ruleId = 'said-vs-done/' + rawRule;
-    const level = LEVEL_BY_RULE[rawRule] || 'note';
+    const level = levelByRule[rawRule] || 'note';
     if (!ruleIndexById.has(ruleId)) {
-      const desc = DESC_BY_RULE[rawRule] || {
+      const desc = descByRule[rawRule] || {
         name: rawRule.replace(/[^a-zA-Z0-9_]/g, '_'),
         short: 'Promise extracted by said-vs-done (' + rawRule + ').',
         full: 'User-facing promise or compliance claim reported by said-vs-done under category ' + rawRule + '.',
@@ -121,15 +141,19 @@ export function buildSarif(snapshot = {}, opts = {}) {
       usedRules.push({ id: ruleId, level, ...desc });
     }
     const line = Math.max(1, Number(f.line) || 1);
-    const uri = toRelativeUri(f.file || '', rootDir, baseDir);
-    const msg = f.label || (detector + '/' + rawRule + (f.anchor ? ': ' + f.anchor : ''));
+    const uri = toRelativeUri(typeof f.file === 'string' ? f.file : '', rootDir, baseDir);
+    const anchor = typeof f.anchor === 'string' ? f.anchor : '';
+    const msg = (typeof f.label === 'string' && f.label)
+      ? f.label
+      : (detector + '/' + rawRule + (anchor ? ': ' + anchor : ''));
+    /** @type {{ ruleId: string, ruleIndex: number | undefined, level: string, message: { text: string }, partialFingerprints: { saidVsDoneKey: string }, locations?: { physicalLocation: { artifactLocation: { uri: string }, region: { startLine: number } } }[] }} */
     const entry = {
       ruleId,
       ruleIndex: ruleIndexById.get(ruleId),
       level,
       message: { text: msg },
       partialFingerprints: {
-        saidVsDoneKey: f.id || fingerprintOf(ruleId, uri, line, f.anchor),
+        saidVsDoneKey: (typeof f.id === 'string' && f.id) ? f.id : fingerprintOf(ruleId, uri, line, anchor),
       },
     };
     if (uri) {

@@ -17,26 +17,27 @@ import { noSourcesIn } from './population.mjs';
 import { summaryOf, exitCodeFor } from './summary.mjs';
 
 const argv = process.argv.slice(2);
-const ROOT = argv[0];
+const ROOT = argv[0] ?? '';
 const flag = makeFlag(argv);
-const TOP = +flag('top', 40);
+const TOP = Number(flag('top', 40) ?? 40);
 const AREA = flag('area', null);
 const ONLY = flag('only', null);
 const TIER = String(flag('tier', 'sure'));
 
 const cfg = loadConfig(argv, ROOT);
 
-/**
- * @param textRoot   where the promises are written
- * @param codeRoots  every repository that might implement them; empty means
- *                   none was given, and that is recorded rather than papered over
- */
 // TIER DEFAULTS TO `sure`, AND IS NOT FIXED THERE. The default is the honest
 // one: an edge promise has no named author, so a verdict about it says less.
 // But the promise that made this tool worth building — "nagranie nie opuszcza
 // Twojego komputera" — is an edge promise, written with the product as its
 // subject, and refusing to judge it at all would leave the most important
 // sentence on the site permanently unexamined. `--tier all` asks for both.
+/**
+ * @param {string} textRoot
+ * @param {string[]} codeRoots
+ * @param {import('./types.mjs').Config} cfg
+ * @param {{ tier?: string }} [opts]
+ */
 export function checkCoverage(textRoot, codeRoots, cfg, { tier = 'sure' } = {}) {
   const stage1 = findPromises(textRoot, cfg);
   const sure = tier === 'all' ? stage1.promises : stage1.promises.filter(p => p.tier === tier);
@@ -48,6 +49,10 @@ export function checkCoverage(textRoot, codeRoots, cfg, { tier = 'sure' } = {}) 
   };
 }
 
+/**
+ * @param {{ promise: import('./types.mjs').PromiseRecord, verdict: import('./types.mjs').Judgement }[]} judged
+ * @returns {import('./types.mjs').Finding[]}
+ */
 export function toFindings(judged) {
   return judged.map(({ promise: p, verdict: v }) => ({
     rule: v.verdict,
@@ -113,6 +118,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (AREA && AREA !== true) shown = shown.filter(j => j.promise.area === AREA);
   if (ONLY && ONLY !== true) shown = shown.filter(j => j.verdict.verdict === ONLY);
 
+  /** @type {Record<string, number>} */
   const counts = {};
   for (const v of VERDICTS) counts[v] = r.judged.filter(j => j.verdict.verdict === v).length;
 
@@ -148,18 +154,21 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     console.log('');
   }
 
-  console.log(t('doneVerdicts', VERDICTS.map(v => v + '=' + counts[v]).join('  ')));
+  console.log(t('doneVerdicts', VERDICTS.map(v => v + '=' + (counts[v] ?? 0)).join('  ')));
   console.log(t('settings') + cfg.describe());
   diffHeader(w);
   console.log(t('doneVerdictHelp'));
   console.log('');
 
   for (const f of w.toShow.slice(0, TOP)) {
+    const meta = f.meta || {};
+    const numbers = Array.isArray(meta.numbers) ? meta.numbers : [];
+    const evidence = Array.isArray(meta.evidence) ? meta.evidence : [];
     console.log('  ' + f.label);
-    console.log('        ' + f.file + ':' + f.line + (f.meta.key ? '  key=' + f.meta.key : '') +
-      '  why=' + f.meta.why + (f.meta.numbers.length ? '  numbers=' + f.meta.numbers.join(',') : ''));
-    for (const e of f.meta.evidence) console.log('        -> ' + e);
-    if (f.meta.caveat) console.log(t('doneCaveat', f.meta.caveat));
+    console.log('        ' + f.file + ':' + f.line + (meta.key ? '  key=' + meta.key : '') +
+      '  why=' + meta.why + (numbers.length ? '  numbers=' + numbers.join(',') : ''));
+    for (const e of evidence) console.log('        -> ' + e);
+    if (meta.caveat) console.log(t('doneCaveat', meta.caveat));
   }
   if (w.toShow.length > TOP) console.log('  ... and ' + (w.toShow.length - TOP) + ' more');
 
@@ -178,6 +187,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   // tell "eight promises nothing keeps" from "no policy text found"; a CI job
   // gets an exit code, and without this the two arrive identical.
   const summary = w.snap.summary;
+  if (!summary) {
+    resultExit(2);
+    process.exit(2);
+  }
   console.log('');
   console.log(t('summaryLine', summary.actionable, summary.explained,
     summary.notApplicable, summary.unreachable));
@@ -196,7 +209,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   // comment this replaced already said so: `elsewhere` and `inspect` are
   // questions, not answers, and a build must not fail on a question.
   resultExit(exitCodeFor(summary, {
-    newActionable: w.diff ? w.diff.added.length : counts['no-witness'],
+    newActionable: w.diff ? w.diff.added.length : (counts['no-witness'] ?? 0),
     failOnState: argv.includes('--fail-on-state'),
   }));
 }
