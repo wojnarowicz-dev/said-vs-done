@@ -267,26 +267,10 @@ if (format === 'sarif' || format === 'json' || format === 'github' || sarifFile)
   let userJsonFailed = false;
   if (userJson && !inventedEmpty) {
     const { writeSnapshot } = await import(mod('snapshot.mjs'));
-    if (!isRecord(snapData) || !writeSnapshot(userJson, {
-      version: typeof snapData.version === 'number' ? snapData.version : 1,
-      detector: typeof snapData.detector === 'string' ? snapData.detector : cmd,
-      root: typeof snapData.root === 'string' ? snapData.root : '',
-      findings: Array.isArray(snapData.findings) ? snapData.findings : [],
-      counts: isRecord(snapData.counts) ? snapData.counts : {},
-      args: Array.isArray(snapData.args) ? snapData.args.filter((a) => typeof a === 'string') : [],
-      createdAt: typeof snapData.createdAt === 'string' ? snapData.createdAt : undefined,
-      summary: isRecord(snapData.summary) ? /** @type {import('../src/types.mjs').Summary} */ (snapData.summary) : undefined,
-      tool: typeof snapData.tool === 'string' ? snapData.tool : undefined,
-    })) userJsonFailed = true;
+    if (!writeSnapshot(userJson, snapData)) userJsonFailed = true;
   }
 
-  const sarifDoc = (format === 'sarif' || format === 'github' || sarifFile)
-    ? buildSarif(isRecord(snapData) ? {
-      detector: typeof snapData.detector === 'string' ? snapData.detector : cmd,
-      root: typeof snapData.root === 'string' ? snapData.root : undefined,
-      findings: Array.isArray(snapData.findings) ? snapData.findings : [],
-    } : {}, { baseDir: process.cwd() })
-    : null;
+  const sarifDoc = (format === 'sarif' || format === 'github' || sarifFile) ? buildSarif(snapData, { baseDir: process.cwd() }) : null;
   if (sarifFile && sarifDoc) {
     try {
       fs.mkdirSync(path.dirname(path.resolve(sarifFile)), { recursive: true });

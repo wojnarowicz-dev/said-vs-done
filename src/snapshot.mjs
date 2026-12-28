@@ -155,7 +155,7 @@ export function buildSnapshot({ detector, root, args, counts, findings, cfg, sum
 // fingerprints.
 /**
  * @param {string} file
- * @param {import('./types.mjs').Snapshot} snap
+ * @param {unknown} snap
  * @returns {string | null}
  */
 export function writeSnapshot(file, snap) {

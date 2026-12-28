@@ -2,6 +2,7 @@
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
+import { isRecord } from './types.mjs';
 
 const require = createRequire(import.meta.url);
 const PKG = require('../package.json');
@@ -103,18 +104,19 @@ function toRelativeUri(filePath, rootDir, baseDir) {
 }
 
 /**
- * @param {{ detector?: string, root?: string, findings?: import('./types.mjs').Finding[] }} [snapshot]
+ * @param {unknown} [snapshot]
  * @param {{ version?: string, baseDir?: string, includeCovered?: boolean }} [opts]
  */
 export function buildSarif(snapshot = {}, opts = {}) {
+  const snap = isRecord(snapshot) ? snapshot : {};
   const version = opts.version || PKG.version;
-  const detector = snapshot.detector || 'done';
-  const rootDir = snapshot.root ? path.resolve(snapshot.root) : process.cwd();
+  const detector = typeof snap.detector === 'string' && snap.detector ? snap.detector : 'done';
+  const rootDir = typeof snap.root === 'string' && snap.root ? path.resolve(snap.root) : process.cwd();
   const baseDir = opts.baseDir ? path.resolve(opts.baseDir) : process.cwd();
-  const rawFindings = Array.isArray(snapshot.findings) ? snapshot.findings : [];
+  const rawFindings = Array.isArray(snap.findings) ? snap.findings.filter(isRecord) : [];
   const findings = opts.includeCovered
     ? rawFindings
-    : rawFindings.filter((f) => f && f.rule !== 'covered');
+    : rawFindings.filter((f) => f.rule !== 'covered');
 
   /** @type {{ id: string, level: string, name: string, short: string, full: string, securitySeverity: string, tags: string[] }[]} */
   const usedRules = [];
@@ -124,7 +126,7 @@ export function buildSarif(snapshot = {}, opts = {}) {
   const descByRule = /** @type {Record<string, { name: string, short: string, full: string, securitySeverity: string, tags: string[] }>} */ (DESC_BY_RULE);
 
   const results = findings.map((f) => {
-    const rawRule = f.rule || 'promise';
+    const rawRule = typeof f.rule === 'string' && f.rule ? f.rule : 'promise';
     const ruleId = 'said-vs-done/' + rawRule;
     const level = levelByRule[rawRule] || 'note';
     if (!ruleIndexById.has(ruleId)) {
@@ -139,8 +141,11 @@ export function buildSarif(snapshot = {}, opts = {}) {
       usedRules.push({ id: ruleId, level, ...desc });
     }
     const line = Math.max(1, Number(f.line) || 1);
-    const uri = toRelativeUri(f.file || '', rootDir, baseDir);
-    const msg = f.label || (detector + '/' + rawRule + (f.anchor ? ': ' + f.anchor : ''));
+    const uri = toRelativeUri(typeof f.file === 'string' ? f.file : '', rootDir, baseDir);
+    const anchor = typeof f.anchor === 'string' ? f.anchor : '';
+    const msg = (typeof f.label === 'string' && f.label)
+      ? f.label
+      : (detector + '/' + rawRule + (anchor ? ': ' + anchor : ''));
     /** @type {{ ruleId: string, ruleIndex: number | undefined, level: string, message: { text: string }, partialFingerprints: { saidVsDoneKey: string }, locations?: { physicalLocation: { artifactLocation: { uri: string }, region: { startLine: number } } }[] }} */
     const entry = {
       ruleId,
@@ -148,7 +153,7 @@ export function buildSarif(snapshot = {}, opts = {}) {
       level,
       message: { text: msg },
       partialFingerprints: {
-        saidVsDoneKey: f.id || fingerprintOf(ruleId, uri, line, f.anchor),
+        saidVsDoneKey: (typeof f.id === 'string' && f.id) ? f.id : fingerprintOf(ruleId, uri, line, anchor),
       },
     };
     if (uri) {
