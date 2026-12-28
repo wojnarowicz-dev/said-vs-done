@@ -22,6 +22,7 @@
 import fs from 'node:fs';
 import { t } from './lang.mjs';
 import { errorCode } from './types.mjs';
+import { halt } from './fatal.mjs';
 
 const USAGE_ERROR_CODE = 2;
 
@@ -33,7 +34,7 @@ const USAGE_ERROR_CODE = 2;
 function fail(message, hint) {
   console.error(message);
   if (hint) console.error(hint);
-  process.exit(USAGE_ERROR_CODE);
+  halt(USAGE_ERROR_CODE);
 }
 
 /**

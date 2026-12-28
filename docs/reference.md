@@ -101,7 +101,18 @@ website reports the database as missing.
 `2` is the one that matters. A directory with no policy text, or no code to
 search against, used to exit `0` and tell the build everything was fine. A
 denied promise the tool cannot settle — "we never sell your data" — is counted
-as a question for a person and never sets an exit code.
+as a question for a person and never sets an exit code. An unexpected internal
+error also exits `2`, with a one-line message. The stack is printed only when
+`DEBUG=1` or `--debug` is set.
+
+By default the collector skips test fixtures, snapshots, and contributor prose:
+`mdtest/`, `fixture/`, `fixtures/`, `__fixtures__/`, `__snapshots__/`, `test/`,
+`tests/`, `__tests__/`, `*.snap`, `CHANGELOG*.md`, `CONTRIBUTING*.md`,
+`BREAKING_CHANGES*.md`, and `USERS.md`. Matching is case-insensitive on
+normalized `/` paths. `README.md` and `docs/` stay in the scan. Pass
+`--include-tests` to read the skipped paths. When nothing customer-facing
+remains after that filtering, the run prints `No customer-facing text found`
+and exits `0`.
 
 ## Related MIT tools
 

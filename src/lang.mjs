@@ -33,6 +33,7 @@ const S = {
   'usageExit2b': { en: '      (no policy text found, no code to search against)', pl: '      (nie znaleziono tekstu, nie ma kodu do przeszukania)' },
   'usageExit2c': { en: '      A promise the tool CANNOT answer — a denial, where absent code proves', pl: '      Obietnica, ktorej narzedzie NIE UMIE rozstrzygnac — zaprzeczenie, gdzie brak' },
   'usageExit2d': { en: '      nothing — is counted as unreachable but never sets an exit code.', pl: '      kodu nic nie dowodzi — liczy sie jako nieodczytane, ale nie ustawia kodu.' },
+  'usageExit2e': { en: '      An unexpected internal error also exits 2, with a one-line message.', pl: '      Nieoczekiwany blad wewnetrzny tez konczy sie kodem 2 i jedna linia komunikatu.' },
   'summaryLine': {
     en: 'summary: actionable={0}  explained={1}  notApplicable={2}  unreachable={3}',
     pl: 'podsumowanie: doDecyzji={0}  wyjasnione={1}  nieDotyczy={2}  nieodczytane={3}' },
@@ -119,6 +120,7 @@ const S = {
   // ---------- population ----------
   'tooLittleData': { en: 'TOO LITTLE DATA: {0}, threshold {1}.', pl: 'ZA MALO DANYCH: {0}, prog {1}.' },
   'tooLittleDataHint': { en: '   Come back when there are {0}.', pl: '   Wroc, gdy bedzie ich {0}.' },
+  'noCustomerFacingText': { en: 'No customer-facing text found', pl: 'Nie znaleziono tekstu widocznego dla klienta' },
   'noSourcesFound': { en: 'No {0} files found in {1}.', pl: 'Nie znaleziono plikow {0} w {1}.' },
   'noSourcesHint': {
     en: '   said-vs-done reads client-facing text: .html, .js/.ts translation tables, .md.',
@@ -214,6 +216,8 @@ const S = {
   'helpSarifOpt': { en: 'write SARIF 2.1.0 report to file', pl: 'zapisz raport SARIF 2.1.0 do pliku' },
   'helpQuietOpt': { en: 'suppress the text report; keep exit codes and machine-readable output', pl: 'wycisz raport tekstowy; kody wyjscia i wyjscie maszynowe zostaja' },
   'helpMcpOpt': { en: 'start MCP server over standard streams', pl: 'uruchom serwer na standardowych strumieniach' },
+  'helpDebugOpt': { en: 'print a stack trace after an internal error', pl: 'wypisz slad stosu po bledzie wewnetrznym' },
+  'helpIncludeTestsOpt': { en: 'also read test fixtures, snapshots, changelogs, and contributing guides', pl: 'czytaj tez pliki testowe, snapshoty, changelogi i przewodniki dla wspoltworcow' },
 };
 
 // Exported for test/lang-check.mjs, which compares the two languages key by key.

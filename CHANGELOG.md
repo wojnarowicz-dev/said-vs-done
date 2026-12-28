@@ -6,6 +6,19 @@ All notable changes to this project are documented in this file.
 
 Changes on `main` after 0.3.0. No new version has been released yet.
 
+* Invalid numeric HTML entities such as `&#12345678;` and `&#xFF000000F6;` no
+  longer abort a scan with `RangeError: Invalid code point`. Decimal entities
+  longer than 7 digits and hex entities longer than 6 digits stay as written,
+  as do out-of-range values, lone surrogates, and `&#0;`. An unexpected
+  internal error sets exit code 2 with a one-line ASCII message; the stack is
+  printed only with `DEBUG=1` or `--debug`. The published `bin/` entry point
+  loads `src/cli.mjs` dynamically so a missing module cannot escape as exit 1.
+  Test fixtures, snapshots, `CHANGELOG*.md`, `CONTRIBUTING*.md`,
+  `BREAKING_CHANGES*.md`, and `USERS.md` are excluded from customer-facing
+  collection by default. `--include-tests` reads them again. When nothing
+  customer-facing remains after filtering, the run prints
+  `No customer-facing text found` and exits 0.
+
 * Marketplace and Claude Code plugin directory polish: `action.yml` uses the
   Feather `check-square` / `blue` branding, `.pre-commit-hooks.yaml` exposes a
   Node hook that always runs, `.claude-plugin/plugin.json` describes the diff

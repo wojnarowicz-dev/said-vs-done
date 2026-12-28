@@ -1,6 +1,7 @@
 // said-vs-done — GitHub Actions annotations, stdout summaries, and step summaries.
 import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
+import { halt } from './fatal.mjs';
 
 /** @param {unknown} value @returns {string} */
 export function escapeData(value) {
@@ -154,7 +155,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const incomplete = process.argv[4] === 'incomplete';
   if (!mode || !file) {
     console.error('usage: node src/github.mjs <summary|markdown|annotations> <sarif-file> [incomplete]');
-    process.exit(2);
+    halt(2);
   }
   const doc = readSarif(file);
   if (mode === 'summary') process.stdout.write(formatStdoutSummary(doc, { incomplete }));
@@ -162,6 +163,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   else if (mode === 'annotations') process.stdout.write(formatGithub(doc));
   else {
     console.error('unknown mode: ' + mode);
-    process.exit(2);
+    halt(2);
   }
 }

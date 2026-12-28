@@ -23,7 +23,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { t } from './lang.mjs';
-import { valueOf } from './args.mjs';
+import { hasFlag, valueOf } from './args.mjs';
 import { errorMessage, isRecord } from './types.mjs';
 
 export const DEFAULT_EXCLUDE = [
@@ -46,6 +46,45 @@ export const DEFAULT_EXCLUDE = [
   '**/package-lock.json', '**/composer.lock', '**/*.lock.json',
   '**/tsconfig*.json', '**/.said-vs-done/**', '**/.said-vs-done.json',
 ];
+
+// TEST FIXTURES AND CONTRIBUTOR PROSE ARE NOT WHAT A CUSTOMER READS.
+// On one formatter repository, 375 of 382 extracted "promises" came from
+// mdtest fixtures. CHANGELOG and CONTRIBUTING talk to contributors. Snapshots
+// are recorded output. `--include-tests` puts this list back when a scan
+// really is about those files.
+export const NON_PRODUCT_EXCLUDE = [
+  '**/mdtest/**', '**/fixtures/**', '**/__fixtures__/**', '**/__snapshots__/**',
+  '**/test/**', '**/tests/**', '**/__tests__/**',
+  '**/*.snap', '**/CHANGELOG*.md', '**/CONTRIBUTING*.md',
+  '**/BREAKING_CHANGES*.md', '**/USERS.md',
+];
+
+const NON_PRODUCT_SEGMENT = /(^|\/)(mdtest|fixtures?|__fixtures__|__snapshots__|__tests__|tests?)(\/|$)/i;
+const SNAP_FILE = /\.snap$/i;
+const CONTRIBUTOR_DOC = /^(changelog|contributing|breaking_changes).*\.md$/i;
+const USERS_DOC = /^users\.md$/i;
+
+/**
+ * @param {string} p
+ * @returns {string}
+ */
+export function normalizeMatchPath(p) {
+  return String(p).replace(/\\/g, '/').replace(/^\.\//, '');
+}
+
+/**
+ * Customer-facing collection skips fixtures, snapshots, and contributor prose.
+ * Matching is case-insensitive on POSIX-normalized paths. README.md and docs/
+ * stay in the scan.
+ * @param {string} p
+ * @returns {boolean}
+ */
+export function isNonProductPath(p) {
+  const s = normalizeMatchPath(p);
+  if (NON_PRODUCT_SEGMENT.test(s) || SNAP_FILE.test(s)) return true;
+  const base = s.split('/').pop() || '';
+  return CONTRIBUTOR_DOC.test(base) || USERS_DOC.test(base);
+}
 
 export const CONFIG_NAME = '.said-vs-done.json';
 
@@ -73,7 +112,7 @@ function toRegExp(pattern) {
       out += c;
     }
   }
-  return new RegExp('^' + out + '$');
+  return new RegExp('^' + out + '$', 'i');
 }
 
 /**
@@ -100,8 +139,8 @@ export function loadConfig(argv = [], root = process.cwd()) {
   if (file) {
     try {
       parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
-    } catch (e) {
-      console.error(t('configUnreadable', file, errorMessage(e)));
+    } catch (err) {
+      console.error(t('configUnreadable', file, errorMessage(err)));
       console.error(t('configFallback'));
       parsed = {};
       file = null;
@@ -113,7 +152,12 @@ export function loadConfig(argv = [], root = process.cwd()) {
   const extraExclude = Array.isArray(raw.exclude)
     ? raw.exclude.filter((p) => typeof p === 'string')
     : [];
-  const exclude = [...(useDefaults ? DEFAULT_EXCLUDE : []), ...extraExclude];
+  const includeTests = hasFlag(argv, 'include-tests');
+  const applyNonProduct = useDefaults && !includeTests;
+  const defaults = useDefaults
+    ? [...DEFAULT_EXCLUDE, ...(includeTests ? [] : NON_PRODUCT_EXCLUDE)]
+    : [];
+  const exclude = [...defaults, ...extraExclude];
   const regexes = exclude.map(toRegExp);
 
   // mute: a list of finding ids, or objects {id, reason}
@@ -139,7 +183,8 @@ export function loadConfig(argv = [], root = process.cwd()) {
     /** whether to skip this path while READING */
     /** @param {string} p */
     isExcluded(p) {
-      const s = norm(p);
+      const s = normalizeMatchPath(p);
+      if (applyNonProduct && isNonProductPath(s)) return true;
       return regexes.some(r => r.test(s));
     },
     /** whether a finding with this id is hidden IN THE REPORT (population stays) */

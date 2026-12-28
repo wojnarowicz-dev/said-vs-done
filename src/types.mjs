@@ -29,6 +29,7 @@
  * @typedef {object} Collected
  * @property {string} root
  * @property {number} files
+ * @property {number} [skippedNonProduct]
  * @property {TextUnit[]} units
  */
 
@@ -166,6 +167,7 @@
  * @typedef {object} ScanResult
  * @property {string} root
  * @property {number} files
+ * @property {number} [skippedNonProduct]
  * @property {number} sentences
  * @property {number} unknown
  * @property {number} rejected
