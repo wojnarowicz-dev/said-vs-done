@@ -112,7 +112,7 @@ function toRegExp(pattern) {
       out += c;
     }
   }
-  return new RegExp('^' + out + '$', 'i');
+  return new RegExp('^' + out + '$');
 }
 
 /**
@@ -186,6 +186,11 @@ export function loadConfig(argv = [], root = process.cwd()) {
       const s = normalizeMatchPath(p);
       if (applyNonProduct && isNonProductPath(s)) return true;
       return regexes.some(r => r.test(s));
+    },
+    /** whether this path was dropped by the default non-product filter */
+    /** @param {string} p */
+    skipsNonProduct(p) {
+      return applyNonProduct && isNonProductPath(p);
     },
     /** whether a finding with this id is hidden IN THE REPORT (population stays) */
     /** @param {string} id */

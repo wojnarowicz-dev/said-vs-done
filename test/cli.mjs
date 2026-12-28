@@ -1219,6 +1219,64 @@ function runCli(args, opts = {}) {
   } finally {
     fs.rmSync(product, { recursive: true, force: true });
   }
+
+  const unread = fs.mkdtempSync(path.join(os.tmpdir(), 'svd-unread-'));
+  try {
+    fs.mkdirSync(path.join(unread, 'node_modules'), { recursive: true });
+    fs.writeFileSync(path.join(unread, 'node_modules', 'copy.md'),
+      'We delete your account within 30 days of your request.\n');
+    const unreadRun = runCli(['say', unread, '--lang', 'en']);
+    const unreadOut = (unreadRun.stdout || '') + (unreadRun.stderr || '');
+    check('node_modules-only tree still exits 2', unreadRun.status === 2, 'exit ' + unreadRun.status);
+    check('node_modules-only tree keeps the unread diagnostic',
+      /No \.html\/\.js\/\.md files/.test(unreadOut), unreadOut.slice(0, 200));
+    check('node_modules-only tree does not claim a filtered success',
+      !/^No customer-facing text found\s*$/.test(unreadOut.trim()), unreadOut.slice(0, 200));
+  } finally {
+    fs.rmSync(unread, { recursive: true, force: true });
+  }
+
+  const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'svd-empty-msg-'));
+  try {
+    const emptyRun = runCli(['say', empty, '--lang', 'en']);
+    const emptyOut = emptyRun.stdout || '';
+    check('empty directory still exits 2', emptyRun.status === 2, 'exit ' + emptyRun.status);
+    check('empty directory starts with the no-sources diagnostic',
+      /^No \.html\/\.js\/\.md files/.test(emptyOut.trim()), emptyOut.slice(0, 200));
+  } finally {
+    fs.rmSync(empty, { recursive: true, force: true });
+  }
+
+  const filtered = fs.mkdtempSync(path.join(os.tmpdir(), 'svd-filtered-json-'));
+  const snapDir = fs.mkdtempSync(path.join(os.tmpdir(), 'svd-snapdir-'));
+  try {
+    fs.mkdirSync(path.join(filtered, 'mdtest'), { recursive: true });
+    fs.writeFileSync(path.join(filtered, 'mdtest', 'case.md'),
+      'We delete your account within 30 days of your request.\n');
+    const sayFail = runCli(['say', filtered, '--lang', 'en', '--json', snapDir]);
+    check('filtered empty say with a directory --json exits 2',
+      sayFail.status === 2, 'exit ' + sayFail.status);
+    const doneFail = runCli(['done', filtered, '--code', filtered, '--lang', 'en', '--json', snapDir]);
+    check('filtered empty done with a directory --json exits 2',
+      doneFail.status === 2, 'exit ' + doneFail.status);
+  } finally {
+    fs.rmSync(filtered, { recursive: true, force: true });
+    fs.rmSync(snapDir, { recursive: true, force: true });
+  }
+
+  const distCase = fs.mkdtempSync(path.join(os.tmpdir(), 'svd-dist-case-'));
+  try {
+    fs.mkdirSync(path.join(distCase, 'Dist'));
+    fs.writeFileSync(path.join(distCase, 'Dist', 'privacy.md'),
+      'We delete your account within 30 days of your request.\n');
+    const distRun = runCli(['say', distCase, '--lang', 'en']);
+    check('Dist/ is still read on a case-sensitive filesystem',
+      /Dist\/privacy\.md/.test(distRun.stdout || '')
+        && /We delete your account within 30 days/.test(distRun.stdout || ''),
+      (distRun.stdout || '').slice(0, 240));
+  } finally {
+    fs.rmSync(distCase, { recursive: true, force: true });
+  }
 }
 
 console.log('\n  ' + (failed ? failed + ' failed' : 'all CLI, annotation, quiet, and packaging checks passed'));

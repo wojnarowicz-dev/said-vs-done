@@ -402,12 +402,16 @@ export function textFiles(root, cfg) {
 
 /**
  * How many readable text files the default non-product filter removed.
+ * Build output, lockfiles, and user excludes do not count: those are not
+ * the fixture/changelog filter, and a tree that holds only those paths is
+ * still an unread scan.
  * @param {string} root
  * @param {import('./types.mjs').Config | null | undefined} cfg
  * @returns {number}
  */
 export function countSkippedNonProduct(root, cfg) {
-  if (!cfg) return 0;
+  if (!cfg || typeof cfg.skipsNonProduct !== 'function') return 0;
+  const skipsNonProduct = cfg.skipsNonProduct;
   let skipped = 0;
   /** @param {string} dir */
   const walk = (dir) => {
@@ -418,14 +422,11 @@ export function countSkippedNonProduct(root, cfg) {
       const p = path.join(dir, e.name);
       const rel = posixRel(path.relative(root, p));
       if (e.isDirectory()) {
-        if (cfg.isExcluded(rel)) {
-          skipped++;
-          continue;
-        }
+        if (cfg.isExcluded(rel) && !skipsNonProduct(rel)) continue;
         walk(p);
         continue;
       }
-      if (TEXT_FILE.test(e.name) && cfg.isExcluded(rel)) skipped++;
+      if (TEXT_FILE.test(e.name) && skipsNonProduct(rel)) skipped++;
     }
   };
   walk(root);

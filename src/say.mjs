@@ -137,7 +137,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       summary,
     });
     resultExit(0);
-    halt(0);
+    halt(process.exitCode === 2 ? 2 : 0);
   }
   if (missing) {
     console.log(missing);

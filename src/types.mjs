@@ -89,6 +89,7 @@
  * @property {string[]} exclude
  * @property {Map<string, string>} mute
  * @property {(p: string) => boolean} isExcluded
+ * @property {(p: string) => boolean} [skipsNonProduct]
  * @property {(id: string) => boolean} isMuted
  * @property {(absFile: string, line: number) => string | null} mutedByComment
  * @property {(id: string) => string} muteReason

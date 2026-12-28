@@ -46,5 +46,5 @@ export function notEnoughData(count, threshold) {
  */
 export function noSourcesIn(count, kind, root) {
   if (count > 0) return null;
-  return t('noCustomerFacingText') + '\n' + t('noSourcesFound', kind, root) + '\n' + t('noSourcesHint');
+  return t('noSourcesFound', kind, root) + '\n' + t('noSourcesHint');
 }
