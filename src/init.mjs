@@ -50,9 +50,23 @@ function gitDirOf(root) {
   return null;
 }
 
+function gitCommonDir(gitDir) {
+  if (!gitDir) return null;
+  const marker = path.join(gitDir, 'commondir');
+  if (!isFile(marker)) return gitDir;
+  try {
+    const rel = fs.readFileSync(marker, 'utf8').trim();
+    if (!rel) return gitDir;
+    return path.isAbsolute(rel) ? rel : path.resolve(gitDir, rel);
+  } catch {
+    return gitDir;
+  }
+}
+
 function readGitHubRemote(gitDir) {
-  if (!gitDir) return false;
-  const configPath = path.join(gitDir, 'config');
+  const common = gitCommonDir(gitDir);
+  if (!common) return false;
+  const configPath = path.join(common, 'config');
   if (!isFile(configPath)) return false;
   try {
     const body = fs.readFileSync(configPath, 'utf8');
@@ -117,6 +131,7 @@ export function renderWorkflow() {
     '      - uses: actions/setup-node@' + SETUP_NODE_SHA + ' # v6.5.0',
     '        with:',
     "          node-version: '22'",
+    '          package-manager-cache: false',
     '      - run: npx said-vs-done done . --code .',
     '',
   ].join('\n');
@@ -146,6 +161,11 @@ function printInspection(info) {
  * Inspection never writes. `--dry-run` prints YAML to stdout only.
  */
 export function runInit(argv, cwd = process.cwd()) {
+  if (argv.includes('--help') || argv.includes('-h')) {
+    console.log(t('initHelp'));
+    return 0;
+  }
+
   const unknown = unknownInitFlags(argv);
   if (unknown.length) {
     console.error(t('initUnknownFlag', unknown[0]));

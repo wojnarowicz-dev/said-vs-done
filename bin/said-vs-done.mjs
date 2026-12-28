@@ -82,6 +82,7 @@ if (!COMMANDS[cmd]) {
   usage(2);
 }
 if (cmd === 'init') {
+  if (rest.includes('--help') || rest.includes('-h')) usage(0);
   const { runInit } = await import(mod('init.mjs'));
   process.exit(runInit(rest));
 }

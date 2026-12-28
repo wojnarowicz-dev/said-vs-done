@@ -198,6 +198,7 @@ const S = {
   'initWrote': { en: 'Wrote {0}', pl: 'Zapisano {0}' },
   'initOverwrote': { en: 'Overwrote {0}', pl: 'Nadpisano {0}' },
   'initUnknownFlag': { en: '!! Unknown init flag: {0}', pl: '!! Nieznana flaga init: {0}' },
+  'initHelp': { en: 'said-vs-done init [dir] [--dry-run] [--force]', pl: 'said-vs-done init [katalog] [--dry-run] [--force]' },
   'helpExamples': { en: 'Examples:', pl: 'Przyklady:' },
   'helpScopeWarn': {
     en: 'Give every repository that holds the implementation. A project split across\ntwo repositories, checked against one of them, reports its own database as\nmissing.',

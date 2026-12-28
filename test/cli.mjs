@@ -862,8 +862,54 @@ function runCli(args, opts = {}) {
     check('init --dry-run stdout pins setup-node SHA', dry.stdout.includes(SETUP_NODE), dry.stdout);
     check('init --dry-run workflow triggers on pull_request', /pull_request/.test(dry.stdout));
     check('init --dry-run sets contents: read', /contents:\s*read/.test(dry.stdout));
+    check('init --dry-run disables setup-node package-manager cache',
+      /package-manager-cache:\s*false/.test(dry.stdout), dry.stdout);
   } finally {
     fs.rmSync(dryDir, { recursive: true, force: true });
+  }
+
+  const helpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'svd-init-help-'));
+  try {
+    const longHelp = runCli(['init', '--help'], { cwd: helpDir });
+    check('init --help exits 0', longHelp.status === 0, 'exit ' + longHelp.status);
+    check('init --help prints help', /Usage:/.test(longHelp.stdout) && /\binit\b/.test(longHelp.stdout),
+      longHelp.stdout.slice(0, 80));
+    check('init --help writes no workflow file', !fs.existsSync(path.join(helpDir, workflowRel)));
+    const shortHelp = runCli(['init', '-h'], { cwd: helpDir });
+    check('init -h exits 0', shortHelp.status === 0, 'exit ' + shortHelp.status);
+    check('init -h writes no workflow file', !fs.existsSync(path.join(helpDir, workflowRel)));
+  } finally {
+    fs.rmSync(helpDir, { recursive: true, force: true });
+  }
+
+  const wtRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'svd-init-wt-'));
+  try {
+    const mainRepo = path.join(wtRoot, 'main');
+    const linked = path.join(wtRoot, 'linked');
+    fs.mkdirSync(mainRepo);
+    const gitEnv = {
+      ...process.env,
+      GIT_AUTHOR_NAME: 'Dev',
+      GIT_COMMITTER_NAME: 'Dev',
+      GIT_AUTHOR_EMAIL: 'dev@localhost',
+      GIT_COMMITTER_EMAIL: 'dev@localhost',
+    };
+    const git = (args, cwd) => spawnSync('git', args, { cwd, encoding: 'utf8', env: gitEnv });
+    git(['init'], mainRepo);
+    git(['remote', 'add', 'origin', 'https://github.com/example/demo.git'], mainRepo);
+    git(['commit', '--allow-empty', '-m', 'init'], mainRepo);
+    const added = git(['worktree', 'add', linked], mainRepo);
+    check('linked worktree was created', added.status === 0, (added.stderr || '').slice(0, 120));
+    if (added.status === 0) {
+      const inspected = runCli(['init', '--dry-run'], { cwd: linked });
+      check('init detects a GitHub remote from a linked worktree',
+        inspected.status === 0 && /GitHub remote detected/.test(inspected.stderr || ''),
+        (inspected.stderr || '').trim());
+      check('init --dry-run in a worktree writes no workflow',
+        !fs.existsSync(path.join(linked, workflowRel)));
+    }
+  } finally {
+    fs.rmSync(wtRoot, { recursive: true, force: true });
   }
 
   const writeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'svd-init-write-'));
