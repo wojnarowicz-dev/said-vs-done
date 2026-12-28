@@ -1,5 +1,6 @@
 {
   "name": "said-vs-done",
+  "description": "Check whether customer-facing promises are kept by the code.",
   "owner": {
     "name": "wojnarowicz-dev"
   },

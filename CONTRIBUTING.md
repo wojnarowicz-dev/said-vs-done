@@ -24,6 +24,10 @@ CI runs `npm test` on Ubuntu and Windows.
 
 On a fresh clone, `npm test` exits `2` when the `known-answers` layer is skipped. That layer needs private checkouts that a public clone does not have. Exit `2` means the layer could not reach its material; it is not a failure of the other layers. If every layer can run, `npm test` exits `0`.
 
+## Verifying your change
+
+Reproduce full CI locally with `npm test`.
+
 ## Send a change
 
 1. Write a failing test first.

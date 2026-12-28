@@ -8,7 +8,7 @@
 [![npm](https://img.shields.io/npm/v/said-vs-done.svg)](https://www.npmjs.com/package/said-vs-done)
 [![MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-<sub>Claude Code plugin · MCP server · GitHub Action · Node 18+ · Linux and Windows</sub>
+<sub>Claude Code plugin · MCP server · GitHub Action · Node.js 18+ · macOS, Linux, and Windows</sub>
 
 [Quick start](#quick-start) · [GitHub Action](#github-action) · [Reference](docs/reference.md) · [Testing](docs/testing.md) · [Changelog](CHANGELOG.md)
 
@@ -16,38 +16,36 @@
 
 </div>
 
-Reads the promises a project makes to its customers and checks whether anything in the code keeps them.
+Reads customer-facing promises and checks whether the code keeps them.
 
-A privacy policy is a sentence. The code is the fact. **Said against done.**
+## Requirements
 
-The example in `examples/hook/` is generic open-source code, isolated from any other project:
-
-| Said | Done | Verdict |
-|---|---|---|
-| We delete your reports after 90 days. | `purge.sql` deletes rows older than 90 days | `covered` |
-| We reply within a day. | `mailer.js` sends the reply | `covered` |
-| We encrypt your files. | `vault.js` imports `crypto` and never encrypts | `no-witness` |
-
-It never guesses: a promise it cannot check from the code it was given is reported as unchecked, not as broken.
-
-<!-- svd:claim name=languages value=4 -->
-<!-- svd:claim name=areas value=9 -->
-
-Zero runtime dependencies. Node 18 or newer. Reads Polish, English, German and Spanish. Nine areas of commitment.
+- Node.js 18+
+- Zero runtime dependencies
+- macOS, Linux, and Windows
 
 ## Quick start
 
-Check your own project with one command, nothing to clone:
-
 ```bash
+# Check promises in this directory against the code
 npx said-vs-done done . --code .
+# Print SARIF 2.1.0 on stdout
+npx said-vs-done done . --code . --format sarif
+# CI: keep the exit code and hide the text report
+npx said-vs-done done . --code . --quiet
+# Print the installed version
+npx said-vs-done --version
 ```
 
-It reads the promises in your docs, pages and UI copy and checks them against your code.
+Use with Claude Code (v2.1.337+): `/plugin install wojnarowicz-dev/said-vs-done`
 
-Optional: to try the bundled example in `examples/hook`, clone this repository first. That directory ships with the clone, not with the npm package, and the command above does not need it.
+Smoke check after install: `npx said-vs-done --version`, then `npx said-vs-done done . --code .`.
+
+This page describes 0.3.0. npm still serves 0.2.3; until 0.3.0 is published, install the current code with `npm install -D github:wojnarowicz-dev/said-vs-done`.
 
 <!-- svd:clone-only reason="examples/hook is in the repository, not in the package" -->
+
+Clone this repository to run the bundled example:
 
 ```bash
 git clone https://github.com/wojnarowicz-dev/said-vs-done.git
@@ -55,26 +53,48 @@ cd said-vs-done
 npx said-vs-done done examples/hook --code examples/hook
 ```
 
-This page describes 0.3.0. npm still serves 0.2.3; until 0.3.0 is published, install the current code in your project with `npm install -D github:wojnarowicz-dev/said-vs-done` and the command above will use it.
+```
+# said-vs-done / done: is there anything in the code that keeps them
+text=examples/hook
+promises(sure)=3   code files indexed=3
 
-Two kept, one broken.
+VERDICTS: covered=2  no-witness=1  inspect=0  elsewhere=0
+settings: exclusions: 0 (config: examples/hook/.said-vs-done.json)
 
-The first argument is where the sentences live. `--code` is where the code that should keep them lives. They are often the same directory; on a project split across repositories, `--code` takes several paths.
+-> covered     something in the code does it, and where the promise carries a
+                number the number is there too
+   no-witness  the machinery IS in the searched code and nothing keeps the promise
+   elsewhere   the machinery is not in the searched code; nothing here settles it
+   inspect     a negated promise: absence proves nothing, so the places that
+                could break it are listed instead
 
-`npx said-vs-done` runs from the registry with nothing to install. Node 18 or newer. To keep a global binary:
+  covered    [en] deletion  We delete your reports after 90 days.
+        index.html:4  why=witnessWithTheNumber  numbers=90
+        -> hook/purge.sql:2
+  covered    [en] response  We reply within a day.
+        index.html:5  why=witness
+        -> hook/mailer.js:2
+        -> hook/mailer.js:4
+        -> hook/mailer.js:5
+  no-witness [en] encryption  We encrypt your files.
+        index.html:6  why=venueButNothingDoesIt
+        -> hook/vault.js:3
 
-```bash
-npm i -g said-vs-done
+summary: actionable=1  explained=2  notApplicable=0  unreachable=0
 ```
 
-Stage one lists the promises. Stage two checks them against the code:
+exit 1. Two promises kept, one with no witness.
 
-```bash
-npx said-vs-done say examples/hook
-npx said-vs-done done examples/hook --code examples/hook --only no-witness
-```
+The first argument is where the sentences live. `--code` is where the code that should keep them lives.
 
-`--lang pl` switches every message to Polish. `--json <file>` writes a run snapshot; run against the same file again and only what is **new** is shown. `--tier all` also judges impersonal sentences.
+<!-- svd:claim name=languages value=4 -->
+<!-- svd:claim name=areas value=9 -->
+
+Reads Polish, English, German and Spanish. Nine areas of commitment. Counted on Node.js 18: 9 areas. Reproduce with `npx said-vs-done done examples/hook --code examples/hook`.
+
+It never guesses: a promise it cannot check from the code it was given is reported as unchecked, not as broken.
+
+`--lang pl` switches every message to Polish. `--json <file>` writes a run snapshot. `--tier all` also judges impersonal sentences.
 
 ## GitHub Action
 
@@ -94,7 +114,7 @@ jobs:
       - uses: wojnarowicz-dev/said-vs-done@main
 ```
 
-The default job writes a Markdown step summary and emits inline pull request annotations. Private repositories without GitHub Advanced Security still get those annotations.
+The default job writes a Markdown step summary and emits inline pull request annotations.
 
 <details>
 <summary>Upload SARIF to code scanning</summary>

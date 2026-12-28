@@ -1,10 +1,20 @@
 {
+  "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
   "name": "said-vs-done",
   "version": "0.3.0",
   "description": "Check whether customer-facing promises are kept by the code.",
   "author": {
-    "name": "wojnarowicz-dev"
+    "name": "Aleksander Wojnarowicz"
   },
   "license": "MIT",
-  "skills": "./skills/said-vs-done"
+  "repository": "https://github.com/wojnarowicz-dev/said-vs-done",
+  "keywords": [
+    "promises",
+    "compliance",
+    "privacy-policy",
+    "docs-vs-code",
+    "static-analysis",
+    "claude-code"
+  ],
+  "skills": "./skills/check-promises"
 }

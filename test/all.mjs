@@ -30,6 +30,7 @@ const LAYERS = [
   ['sarif', 'SARIF 2.1.0 output schema and CLI'],
   ['cli', 'GitHub annotations, quiet mode, Action summary, packaging'],
   ['mcp', 'MCP stdio JSON-RPC 2.0 server'],
+  ['plugin', 'Claude Code plugin manifest and command'],
   ['readme', 'the README agrees with the tool'],
   ['known-answers', 'the three hand-traced answers'],
 ];
