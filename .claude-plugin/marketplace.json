@@ -1,6 +1,6 @@
 {
   "name": "said-vs-done",
-  "description": "Verify that git diffs match PR descriptions, claims, and checklists.",
+  "description": "Checks whether anything in your code keeps the promises your project makes.",
   "owner": {
     "name": "wojnarowicz-dev"
   },
@@ -8,7 +8,7 @@
     {
       "name": "said-vs-done",
       "source": "./",
-      "description": "Verify that git diffs match PR descriptions, claims, and checklists."
+      "description": "Checks whether anything in your code keeps the promises your project makes."
     }
   ]
 }

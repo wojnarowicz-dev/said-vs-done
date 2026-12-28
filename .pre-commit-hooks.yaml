@@ -1,6 +1,6 @@
 - id: said-vs-done
   name: said-vs-done
-  description: Verify that git diffs match PR descriptions, claims, and checklists.
+  description: Checks whether anything in your code keeps the promises your project makes.
   entry: said-vs-done done . --code .
   language: node
   pass_filenames: false

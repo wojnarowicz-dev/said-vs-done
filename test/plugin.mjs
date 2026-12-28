@@ -23,7 +23,7 @@ const CLI = path.join(ROOT, 'bin', 'said-vs-done.mjs');
 const HOOK = path.join(ROOT, 'examples', 'hook');
 const PRECOMMIT = path.join(ROOT, '.pre-commit-hooks.yaml');
 const ACTION = path.join(ROOT, 'action.yml');
-const PLUGIN_DESCRIPTION = 'Verify that git diffs match PR descriptions, claims, and checklists.';
+const PLUGIN_DESCRIPTION = 'Checks whether anything in your code keeps the promises your project makes.';
 const REQUIRED_KEYWORDS = [
   'cli', 'static-analysis', 'code-quality', 'github-action', 'claude-code',
   'developer-tools', 'mit', 'pr-review', 'git-diff', 'verification', 'code-review',

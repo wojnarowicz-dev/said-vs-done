@@ -2,7 +2,7 @@
   "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
   "name": "said-vs-done",
   "version": "0.3.0",
-  "description": "Verify that git diffs match PR descriptions, claims, and checklists.",
+  "description": "Checks whether anything in your code keeps the promises your project makes.",
   "author": {
     "name": "Aleksander Wojnarowicz"
   },
