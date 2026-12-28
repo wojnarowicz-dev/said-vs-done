@@ -14,6 +14,7 @@ import { findPromises } from './say.mjs';
 import { unreadableFiles } from './collect.mjs';
 import { indexCode, judge, VERDICTS } from './coverage.mjs';
 import { noSourcesIn } from './population.mjs';
+import { halt, installFatalHandlers } from './fatal.mjs';
 import { summaryOf, exitCodeFor } from './summary.mjs';
 
 const argv = process.argv.slice(2);
@@ -82,10 +83,25 @@ export function toFindings(judged) {
 // test that imports this module there IS no entry script, and pathToFileURL
 // throws on undefined. Importing a module must never be able to crash.
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  installFatalHandlers();
   const codeRoots = flagAll(argv, 'code');
   const r = checkCoverage(ROOT, codeRoots, cfg, { tier: TIER });
 
   const missing = noSourcesIn(r.stage1.files, '.html/.js/.md', ROOT);
+  if (missing && (r.stage1.skippedNonProduct || 0) > 0) {
+    console.log(t('noCustomerFacingText'));
+    const summary = summaryOf({}, { textRead: 0 });
+    const out = flag('json', null);
+    if (out && out !== true) {
+      const { writeSnapshot, SNAPSHOT_VERSION } = await import('./snapshot.mjs');
+      writeSnapshot(String(out), {
+        version: SNAPSHOT_VERSION, tool: 'said-vs-done', detector: 'done',
+        root: ROOT, args: [], createdAt: new Date().toISOString(),
+        summary, counts: {}, findings: [],
+      });
+    }
+    halt(process.exitCode === 2 ? 2 : 0);
+  }
   if (missing) {
     console.log(missing);
 
@@ -109,7 +125,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         summary, counts: {}, findings: [],
       });
     }
-    process.exit(2);
+    halt(2);
   }
 
   const { prepare, diffHeader, resultExit } = await import('./snapshot.mjs');
@@ -189,7 +205,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const summary = w.snap.summary;
   if (!summary) {
     resultExit(2);
-    process.exit(2);
+    halt(2);
   }
   console.log('');
   console.log(t('summaryLine', summary.actionable, summary.explained,

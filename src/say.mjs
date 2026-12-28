@@ -16,6 +16,7 @@ import { collect, sentenceRows, unreadableFiles } from './collect.mjs';
 import { recognise, lexiconSize } from './promise.mjs';
 import { summaryOf, summaryOfSay, exitCodeFor } from './summary.mjs';
 import { noSourcesIn } from './population.mjs';
+import { halt, installFatalHandlers } from './fatal.mjs';
 
 const argv = process.argv.slice(2);
 const ROOT = argv[0] ?? '';
@@ -70,6 +71,7 @@ export function findPromises(root, cfg) {
   return {
     root,
     files: collected.files,
+    skippedNonProduct: collected.skippedNonProduct || 0,
     sentences: rows.length,
     unknown,
     rejected,
@@ -115,9 +117,28 @@ export function toFindings(promises) {
 // test that imports this module there IS no entry script, and pathToFileURL
 // throws on undefined. Importing a module must never be able to crash.
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  installFatalHandlers();
   const result = findPromises(ROOT, cfg);
 
   const missing = noSourcesIn(result.files, '.html/.js/.md', ROOT);
+  if (missing && (result.skippedNonProduct || 0) > 0) {
+    console.log(t('noCustomerFacingText'));
+    const summary = summaryOfSay({
+      reported: 0, rejected: 0, filteredOut: 0, unreadable: 0, textRead: 0,
+    });
+    const { prepare, resultExit } = await import('./snapshot.mjs');
+    prepare(argv, {
+      detector: 'say', root: ROOT, args: argv.slice(1), cfg,
+      counts: {
+        files: 0, sentences: 0, unknownLanguage: 0,
+        promises: 0, sure: 0, edge: 0, rejected: 0,
+      },
+      findings: [],
+      summary,
+    });
+    resultExit(0);
+    halt(process.exitCode === 2 ? 2 : 0);
+  }
   if (missing) {
     console.log(missing);
 
@@ -129,7 +150,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     console.log(t('summaryLine', summary.actionable, summary.explained,
       summary.notApplicable, summary.unreachable));
     console.log(t('summaryUnread'));
-    process.exit(2);
+    halt(2);
   }
 
   let shown = result.promises;

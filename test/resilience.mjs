@@ -213,6 +213,39 @@ scenario('coverage run with no --code', 'the scope was never stated',
   ['NO --code GIVEN'],
   () => { const s = site('scoped'); return ['done', s, '--code', s, app('scoped2')]; });
 
+// INVALID NUMERIC ENTITIES USED TO THROW RangeError AND EXIT 1 WITH A STACK.
+// Exit 1 is the findings code. A crash that wears that number is a lie a
+// build cannot see. These three payloads are the ones that hit real trees.
+scenario('decimal entity above U+10FFFF', 'a page holding &#12345678;',
+  () => {
+    const d = site('ent-dec');
+    fs.writeFileSync(path.join(d, 'entity.html'),
+      '<html lang="en"><body><p>We delete your data after 30 days. &#12345678;</p></body></html>\n');
+    return ['say', d];
+  },
+  ['We delete your data after 30 days'],
+  healthySay);
+
+scenario('hex entity far above U+10FFFF', 'a page holding &#xFF000000F6;',
+  () => {
+    const d = site('ent-hex');
+    fs.writeFileSync(path.join(d, 'entity.html'),
+      '<html lang="en"><body><p>We delete your data after 30 days. &#xFF000000F6;</p></body></html>\n');
+    return ['say', d];
+  },
+  ['We delete your data after 30 days'],
+  healthySay);
+
+scenario('lone surrogate entity', 'a page holding &#xD800;',
+  () => {
+    const d = site('ent-surr');
+    fs.writeFileSync(path.join(d, 'entity.html'),
+      '<html lang="en"><body><p>We delete your data after 30 days. &#xD800;</p></body></html>\n');
+    return ['say', d];
+  },
+  ['We delete your data after 30 days'],
+  healthySay);
+
 // ------------------------------------------------------------- the rule itself
 //
 // THE SCENARIOS TEST THE TOOL. THIS TESTS THE RULE THAT SCORES IT. A run

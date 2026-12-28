@@ -968,5 +968,316 @@ function runCli(args, opts = {}) {
     !pkg.scripts || (!pkg.scripts.preinstall && !pkg.scripts.install && !pkg.scripts.postinstall));
 }
 
+// ---------------------------------------------------------------- HTML entities, exit 2, exclusions
+{
+  const { decode, normalizeSource, posixRel } = await import('../src/collect.mjs');
+  const { isNonProductPath, normalizeMatchPath } = await import('../src/config.mjs');
+  const STACK_FRAME = /^\s+at .+:\d+:\d+\)?\s*$/m;
+  const payloads = [
+    '&#12345678;', '&#xFF000000F6;', '&#55296;', '&#xD800;', '&#xDFFF;',
+    '&#x110000;', '&#99999999999999999999;', '&#0;',
+  ];
+  for (const payload of payloads) {
+    let decoded;
+    let threw = null;
+    try { decoded = decode('Keep ' + payload + ' intact.'); }
+    catch (err) { threw = err; }
+    check('decode leaves ' + payload + ' as written',
+      !threw && decoded === 'Keep ' + payload + ' intact.',
+      threw ? String(threw) : String(decoded));
+  }
+  check('decode still expands a valid decimal entity', decode('&#65;') === 'A', decode('&#65;'));
+  check('decode still expands a valid hex apostrophe', decode('&#x27;') === "'", decode('&#x27;'));
+  check('decode still expands a valid emoji entity', decode('&#x1F600;') === '😀', decode('&#x1F600;'));
+  check('normalizeSource strips a UTF-8 BOM', normalizeSource('\uFEFFHello') === 'Hello');
+  check('normalizeSource folds CRLF to LF', normalizeSource('a\r\nb\r\n') === 'a\nb\n');
+  check('posixRel rewrites Windows separators', posixRel('docs\\privacy.md') === 'docs/privacy.md');
+  check('normalizeMatchPath drops a leading ./', normalizeMatchPath('./README.md') === 'README.md');
+  check('isNonProductPath matches Test\\\\Fixtures case-insensitively',
+    isNonProductPath('Test\\Fixtures\\copy.md') === true);
+  check('isNonProductPath leaves README.md', isNonProductPath('README.md') === false);
+  check('isNonProductPath leaves docs/privacy.md', isNonProductPath('docs/privacy.md') === false);
+  check('isNonProductPath matches changelog.md', isNonProductPath('CHANGELOG.md') === true);
+  check('isNonProductPath matches CHANGELOG-old.md', isNonProductPath('CHANGELOG-old.md') === true);
+  check('isNonProductPath matches CONTRIBUTING-guide.md', isNonProductPath('docs\\CONTRIBUTING-guide.md') === true);
+  check('isNonProductPath matches USERS.md', isNonProductPath('users.md') === true);
+  check('isNonProductPath matches BREAKING_CHANGES.md', isNonProductPath('Breaking_Changes.md') === true);
+  check('isNonProductPath matches BREAKING_CHANGES-v2.md', isNonProductPath('BREAKING_CHANGES-v2.md') === true);
+
+  const { loadConfig } = await import('../src/config.mjs');
+  const { textFiles } = await import('../src/collect.mjs');
+  const winCfg = loadConfig([], ROOT);
+  check('isExcluded matches a Windows fixtures path case-insensitively',
+    winCfg.isExcluded('Test\\Fixtures\\copy.md') === true);
+  check('isExcluded leaves README.md', winCfg.isExcluded('README.md') === false);
+
+  const walkDir = fs.mkdtempSync(path.join(os.tmpdir(), 'svd-walk-'));
+  try {
+    fs.writeFileSync(path.join(walkDir, 'zeta.md'), 'We delete your account within 30 days of your request.\r\n');
+    fs.writeFileSync(path.join(walkDir, 'alpha.md'), '\uFEFFWe never sell your personal data to third parties.\r\n');
+    fs.writeFileSync(path.join(walkDir, 'skip.txt'), 'not collected\r\n');
+    try {
+      fs.symlinkSync(path.join(walkDir, 'alpha.md'), path.join(walkDir, 'link.md'));
+    } catch {
+      // Creating a symlink can require extra privilege; the skip is still in the walker.
+    }
+    const listed = textFiles(walkDir, winCfg).map((f) => path.basename(f));
+    check('textFiles sorts collected names deterministically',
+      listed.filter((n) => n === 'alpha.md' || n === 'zeta.md').join(',') === 'alpha.md,zeta.md',
+      listed.join(','));
+    check('textFiles skips a symlink when the OS allowed creating one',
+      !listed.includes('link.md'), listed.join(','));
+    const crlf = runCli(['say', walkDir, '--lang', 'en']);
+    check('CRLF and BOM pages still yield customer-facing promises',
+      /We delete your account within 30 days/.test(crlf.stdout || '')
+        && /We never sell your personal data/.test(crlf.stdout || ''),
+      (crlf.stdout || '').slice(0, 240));
+  } finally {
+    fs.rmSync(walkDir, { recursive: true, force: true });
+  }
+
+  const missingJson = runCli(['say', path.join(os.tmpdir(), 'svd-missing-dir-does-not-exist'), '--lang', 'en', '--format', 'json']);
+  check('missing directory with --format json exits 2', missingJson.status === 2, 'exit ' + missingJson.status);
+  check('missing directory with --format json keeps stdout empty',
+    (missingJson.stdout || '') === '', JSON.stringify(missingJson.stdout));
+  check('missing directory with --format json prints ASCII stderr',
+    /^[\x09\x0A\x0D\x20-\x7E]*$/.test(missingJson.stderr || ''),
+    JSON.stringify(missingJson.stderr));
+
+  const missingSarif = runCli(['say', path.join(os.tmpdir(), 'svd-missing-dir-does-not-exist'), '--lang', 'en', '--format', 'sarif']);
+  check('missing directory with --format sarif exits 2', missingSarif.status === 2, 'exit ' + missingSarif.status);
+  check('missing directory with --format sarif keeps stdout empty',
+    (missingSarif.stdout || '') === '', JSON.stringify(missingSarif.stdout));
+
+  const binSrc = fs.readFileSync(path.join(ROOT, 'bin', 'said-vs-done.mjs'), 'utf8');
+  const staticImports = [...binSrc.matchAll(/^\s*import\s+.+from\s+['"]([^'"]+)['"]/gm)].map((m) => m[1]);
+  check('bin/said-vs-done.mjs has no static project imports',
+    staticImports.every((spec) => spec.startsWith('node:')),
+    staticImports.join(', ') || 'none');
+  check('bin/said-vs-done.mjs dynamically imports src/cli.mjs',
+    /await import\(['"]\.\.\/src\/cli\.mjs['"]\)/.test(binSrc));
+
+  const lone = fs.mkdtempSync(path.join(os.tmpdir(), 'svd-missing-mod-'));
+  try {
+    fs.mkdirSync(path.join(lone, 'bin'));
+    fs.copyFileSync(CLI, path.join(lone, 'bin', 'said-vs-done.mjs'));
+    const missing = spawnSync(process.execPath, [path.join(lone, 'bin', 'said-vs-done.mjs'), 'say', lone, '--format', 'json'], {
+      encoding: 'utf8', timeout: 15000,
+    });
+    const missingErr = missing.stderr || '';
+    check('missing src module exits 2', missing.status === 2, 'exit ' + missing.status + ' ' + missingErr.slice(0, 160));
+    check('missing src module prints one ASCII stderr line',
+      /^[\x20-\x7E]+\n?$/.test(missingErr) && /internal error/.test(missingErr),
+      JSON.stringify(missingErr));
+    check('missing src module keeps stdout empty for --format json',
+      (missing.stdout || '') === '', JSON.stringify(missing.stdout));
+    check('missing src module prints no stack by default', !STACK_FRAME.test(missingErr), missingErr);
+    const missingDebug = spawnSync(process.execPath, [path.join(lone, 'bin', 'said-vs-done.mjs'), '--debug', 'say', lone], {
+      encoding: 'utf8', timeout: 15000,
+    });
+    check('--debug prints a stack after a missing-module error',
+      missingDebug.status === 2 && STACK_FRAME.test(missingDebug.stderr || ''),
+      'exit ' + missingDebug.status + ' ' + (missingDebug.stderr || '').slice(0, 200));
+  } finally {
+    fs.rmSync(lone, { recursive: true, force: true });
+  }
+
+  for (const payload of payloads) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'svd-entity-'));
+    try {
+      fs.writeFileSync(path.join(dir, 'index.html'),
+        '<html lang="en"><body><p>We delete your account within 30 days of your request. ' +
+        payload + '</p></body></html>\n');
+      const r = runCli(['say', dir, '--lang', 'en']);
+      const out = (r.stdout || '') + (r.stderr || '');
+      check('CLI scan with ' + payload + ' does not crash',
+        r.status === 0 || r.status === 1,
+        'exit ' + r.status + ' ' + out.slice(0, 160));
+      check('CLI scan with ' + payload + ' prints no RangeError',
+        !/RangeError/.test(out) && !/Invalid code point/.test(out),
+        out.slice(0, 160));
+      check('CLI scan with ' + payload + ' prints no stack trace',
+        !STACK_FRAME.test(out),
+        out.slice(0, 160));
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  const fatalUrl = new URL('../src/fatal.mjs', import.meta.url).href;
+  const boom = spawnSync(process.execPath, ['--input-type=module', '-e',
+    'import { installFatalHandlers } from ' + JSON.stringify(fatalUrl) + ';\n' +
+    'installFatalHandlers();\n' +
+    'throw new Error("forced-internal-failure");\n',
+  ], { cwd: ROOT, encoding: 'utf8', timeout: 15000 });
+  const boomOut = (boom.stdout || '') + (boom.stderr || '');
+  check('internal error handler exits 2', boom.status === 2, 'exit ' + boom.status + ' ' + boomOut.slice(0, 160));
+  check('internal error handler prints a one-line message',
+    /^said-vs-done: internal error: forced-internal-failure\s*$/m.test(boom.stderr || ''),
+    (boom.stderr || '').slice(0, 200));
+  check('internal error handler hides the stack by default',
+    !STACK_FRAME.test(boomOut), boomOut.slice(0, 200));
+  check('internal error handler never exits 1', boom.status !== 1, 'exit ' + boom.status);
+
+  const boomDebug = spawnSync(process.execPath, ['--input-type=module', '-e',
+    'import { installFatalHandlers } from ' + JSON.stringify(fatalUrl) + ';\n' +
+    'installFatalHandlers();\n' +
+    'throw new Error("forced-internal-failure");\n',
+  ], { cwd: ROOT, encoding: 'utf8', timeout: 15000, env: { ...process.env, DEBUG: '1' } });
+  check('DEBUG=1 prints the stack after the one-line message',
+    boomDebug.status === 2 && /forced-internal-failure/.test(boomDebug.stderr || '')
+      && STACK_FRAME.test(boomDebug.stderr || ''),
+    'exit ' + boomDebug.status + ' ' + (boomDebug.stderr || '').slice(0, 200));
+
+  const boomFlag = spawnSync(process.execPath, ['--input-type=module', '-e',
+    'import { installFatalHandlers } from ' + JSON.stringify(fatalUrl) + ';\n' +
+    'installFatalHandlers();\n' +
+    'throw new Error("forced-internal-failure");\n',
+    '--', '--debug',
+  ], { cwd: ROOT, encoding: 'utf8', timeout: 15000 });
+  check('--debug prints the stack after the one-line message',
+    boomFlag.status === 2 && STACK_FRAME.test(boomFlag.stderr || ''),
+    'exit ' + boomFlag.status + ' ' + (boomFlag.stderr || '').slice(0, 200));
+
+  const helpOut = runCli(['--help']);
+  check('--help documents --debug', /--debug/.test(helpOut.stdout), helpOut.stdout);
+  check('--help documents --include-tests', /--include-tests/.test(helpOut.stdout), helpOut.stdout);
+
+  const noise = fs.mkdtempSync(path.join(os.tmpdir(), 'svd-noise-'));
+  try {
+    fs.mkdirSync(path.join(noise, 'mdtest'), { recursive: true });
+    fs.mkdirSync(path.join(noise, 'fixtures'), { recursive: true });
+    fs.mkdirSync(path.join(noise, '__fixtures__'), { recursive: true });
+    fs.mkdirSync(path.join(noise, 'test'), { recursive: true });
+    fs.mkdirSync(path.join(noise, 'tests'), { recursive: true });
+    fs.mkdirSync(path.join(noise, '__tests__'), { recursive: true });
+    fs.mkdirSync(path.join(noise, '__snapshots__'), { recursive: true });
+    const promise = 'We delete your account within 30 days of your request.\n';
+    fs.writeFileSync(path.join(noise, 'mdtest', 'case.md'), promise);
+    fs.writeFileSync(path.join(noise, 'fixtures', 'copy.md'), promise);
+    fs.writeFileSync(path.join(noise, '__fixtures__', 'copy.md'), promise);
+    fs.writeFileSync(path.join(noise, 'test', 'copy.md'), promise);
+    fs.writeFileSync(path.join(noise, 'tests', 'copy.md'), promise);
+    fs.writeFileSync(path.join(noise, '__tests__', 'copy.md'), promise);
+    fs.writeFileSync(path.join(noise, '__snapshots__', 'out.md'), promise);
+    fs.writeFileSync(path.join(noise, 'out.snap'), promise);
+    fs.writeFileSync(path.join(noise, 'CHANGELOG.md'), promise);
+    fs.writeFileSync(path.join(noise, 'CONTRIBUTING.md'), promise);
+    fs.writeFileSync(path.join(noise, 'BREAKING_CHANGES.md'), promise);
+    fs.writeFileSync(path.join(noise, 'USERS.md'), promise);
+
+    const skipped = runCli(['say', noise, '--lang', 'en']);
+    const skippedOut = (skipped.stdout || '') + (skipped.stderr || '');
+    check('fixture-only tree prints No customer-facing text found',
+      /No customer-facing text found/.test(skippedOut), skippedOut.slice(0, 200));
+    check('fixture-only tree exits 0', skipped.status === 0, 'exit ' + skipped.status);
+    check('fixture-only tree does not report covered promises',
+      !/\bcovered\b/.test(skippedOut) && !/PROMISES=[1-9]/.test(skippedOut),
+      skippedOut.slice(0, 200));
+
+    const included = runCli(['say', noise, '--lang', 'en', '--include-tests']);
+    check('--include-tests reads fixture promises',
+      included.status === 0 || included.status === 1,
+      'exit ' + included.status + ' ' + ((included.stdout || '') + (included.stderr || '')).slice(0, 160));
+    check('--include-tests finds the fixture promise text',
+      /We delete your account within 30 days/.test(included.stdout || ''),
+      (included.stdout || '').slice(0, 200));
+
+    fs.writeFileSync(path.join(noise, 'privacy.md'), promise);
+    const mixed = runCli(['say', noise, '--lang', 'en']);
+    check('product prose is still collected beside excluded fixtures',
+      /privacy\.md/.test(mixed.stdout || '') && /We delete your account within 30 days/.test(mixed.stdout || ''),
+      (mixed.stdout || '').slice(0, 240));
+    check('excluded fixture paths stay out of the mixed scan',
+      !/mdtest\//.test(mixed.stdout || '') && !/CHANGELOG\.md/.test(mixed.stdout || ''),
+      (mixed.stdout || '').slice(0, 240));
+  } finally {
+    fs.rmSync(noise, { recursive: true, force: true });
+  }
+
+  const product = fs.mkdtempSync(path.join(os.tmpdir(), 'svd-product-'));
+  try {
+    fs.mkdirSync(path.join(product, 'docs'));
+    fs.mkdirSync(path.join(product, 'test'));
+    const promise = 'We delete your account within 30 days of your request.\n';
+    fs.writeFileSync(path.join(product, 'README.md'), promise);
+    fs.writeFileSync(path.join(product, 'docs', 'privacy.md'),
+      '\uFEFFWe never sell your personal data to third parties.\r\n');
+    fs.writeFileSync(path.join(product, 'test', 'noise.md'), promise);
+    const kept = runCli(['say', product, '--lang', 'en']);
+    const keptOut = kept.stdout || '';
+    check('README.md promise is still extracted',
+      /README\.md/.test(keptOut) && /We delete your account within 30 days/.test(keptOut),
+      keptOut.slice(0, 240));
+    check('docs/privacy.md promise is still extracted from CRLF+BOM text',
+      /docs\/privacy\.md/.test(keptOut) && /We never sell your personal data/.test(keptOut),
+      keptOut.slice(0, 240));
+    check('test/ noise stays out of the product scan',
+      !/test\/noise\.md/.test(keptOut), keptOut.slice(0, 240));
+    check('product scan with real promises does not exit 2',
+      kept.status === 0 || kept.status === 1, 'exit ' + kept.status);
+  } finally {
+    fs.rmSync(product, { recursive: true, force: true });
+  }
+
+  const unread = fs.mkdtempSync(path.join(os.tmpdir(), 'svd-unread-'));
+  try {
+    fs.mkdirSync(path.join(unread, 'node_modules'), { recursive: true });
+    fs.writeFileSync(path.join(unread, 'node_modules', 'copy.md'),
+      'We delete your account within 30 days of your request.\n');
+    const unreadRun = runCli(['say', unread, '--lang', 'en']);
+    const unreadOut = (unreadRun.stdout || '') + (unreadRun.stderr || '');
+    check('node_modules-only tree still exits 2', unreadRun.status === 2, 'exit ' + unreadRun.status);
+    check('node_modules-only tree keeps the unread diagnostic',
+      /No \.html\/\.js\/\.md files/.test(unreadOut), unreadOut.slice(0, 200));
+    check('node_modules-only tree does not claim a filtered success',
+      !/^No customer-facing text found\s*$/.test(unreadOut.trim()), unreadOut.slice(0, 200));
+  } finally {
+    fs.rmSync(unread, { recursive: true, force: true });
+  }
+
+  const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'svd-empty-msg-'));
+  try {
+    const emptyRun = runCli(['say', empty, '--lang', 'en']);
+    const emptyOut = emptyRun.stdout || '';
+    check('empty directory still exits 2', emptyRun.status === 2, 'exit ' + emptyRun.status);
+    check('empty directory starts with the no-sources diagnostic',
+      /^No \.html\/\.js\/\.md files/.test(emptyOut.trim()), emptyOut.slice(0, 200));
+  } finally {
+    fs.rmSync(empty, { recursive: true, force: true });
+  }
+
+  const filtered = fs.mkdtempSync(path.join(os.tmpdir(), 'svd-filtered-json-'));
+  const snapDir = fs.mkdtempSync(path.join(os.tmpdir(), 'svd-snapdir-'));
+  try {
+    fs.mkdirSync(path.join(filtered, 'mdtest'), { recursive: true });
+    fs.writeFileSync(path.join(filtered, 'mdtest', 'case.md'),
+      'We delete your account within 30 days of your request.\n');
+    const sayFail = runCli(['say', filtered, '--lang', 'en', '--json', snapDir]);
+    check('filtered empty say with a directory --json exits 2',
+      sayFail.status === 2, 'exit ' + sayFail.status);
+    const doneFail = runCli(['done', filtered, '--code', filtered, '--lang', 'en', '--json', snapDir]);
+    check('filtered empty done with a directory --json exits 2',
+      doneFail.status === 2, 'exit ' + doneFail.status);
+  } finally {
+    fs.rmSync(filtered, { recursive: true, force: true });
+    fs.rmSync(snapDir, { recursive: true, force: true });
+  }
+
+  const distCase = fs.mkdtempSync(path.join(os.tmpdir(), 'svd-dist-case-'));
+  try {
+    fs.mkdirSync(path.join(distCase, 'Dist'));
+    fs.writeFileSync(path.join(distCase, 'Dist', 'privacy.md'),
+      'We delete your account within 30 days of your request.\n');
+    const distRun = runCli(['say', distCase, '--lang', 'en']);
+    check('Dist/ is still read on a case-sensitive filesystem',
+      /Dist\/privacy\.md/.test(distRun.stdout || '')
+        && /We delete your account within 30 days/.test(distRun.stdout || ''),
+      (distRun.stdout || '').slice(0, 240));
+  } finally {
+    fs.rmSync(distCase, { recursive: true, force: true });
+  }
+}
+
 console.log('\n  ' + (failed ? failed + ' failed' : 'all CLI, annotation, quiet, and packaging checks passed'));
 if (failed) process.exit(1);

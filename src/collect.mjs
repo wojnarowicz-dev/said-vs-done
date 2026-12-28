@@ -54,18 +54,59 @@ const ENT = {
 };
 
 /**
+ * Unicode scalar values only. Lone surrogates, NUL, and anything outside
+ * 1..0x10FFFF are left as written. Digit length is capped before parseInt
+ * so an overlong entity cannot overflow to Infinity.
+ * @param {number} cp
+ * @returns {boolean}
+ */
+function isUnicodeScalar(cp) {
+  return Number.isSafeInteger(cp) && cp >= 1 && cp <= 0x10FFFF && !(cp >= 0xD800 && cp <= 0xDFFF);
+}
+
+/**
+ * Decode a numeric entity, or leave the original spelling when the value
+ * is not a Unicode scalar.
+ * @param {string} original
+ * @param {number} cp
+ * @returns {string}
+ */
+function decodeNumericEntity(original, cp) {
+  return isUnicodeScalar(cp) ? String.fromCodePoint(cp) : original;
+}
+
+/**
  * @param {unknown} s
  * @returns {string}
  */
 export const decode = s => String(s)
-  .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(+d))
-  .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
+  .replace(/&#(\d{1,7});/g, (match, d) => decodeNumericEntity(match, Number.parseInt(d, 10)))
+  .replace(/&#x([0-9a-f]{1,6});/gi, (match, h) => decodeNumericEntity(match, Number.parseInt(h, 16)))
   .replace(/&([a-z]+);/gi, (m, n) => {
     const key = String(n).toLowerCase();
     return Object.prototype.hasOwnProperty.call(ENT, key)
       ? ENT[/** @type {keyof typeof ENT} */ (key)]
       : m;
   });
+
+/**
+ * Strip a UTF-8 BOM and fold CRLF so line numbers stay stable on Windows.
+ * @param {string} src
+ * @returns {string}
+ */
+export function normalizeSource(src) {
+  const text = src.charCodeAt(0) === 0xFEFF ? src.slice(1) : src;
+  return text.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+}
+
+/**
+ * POSIX relative path: forward slashes, no leading `./`.
+ * @param {string} rel
+ * @returns {string}
+ */
+export function posixRel(rel) {
+  return String(rel).replace(/\\/g, '/').replace(/^\.\//, '');
+}
 
 /**
  * @param {string} src
@@ -339,14 +380,57 @@ export function textFiles(root, cfg) {
     let entries;
     try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
     for (const e of entries) {
+      if (e.isSymbolicLink()) continue;
       const p = path.join(dir, e.name);
-      if (cfg && cfg.isExcluded(p)) continue;
+      // MATCH RELATIVE TO THE SCAN ROOT. Absolute paths made `**/test/**`
+      // skip every file when the caller pointed the tool at a directory that
+      // itself lived under `test/` — including this repository's own fixtures.
+      const rel = posixRel(path.relative(root, p));
+      if (cfg && cfg.isExcluded(rel)) continue;
       if (e.isDirectory()) { walk(p); continue; }
       if (TEXT_FILE.test(e.name)) acc.push(p);
     }
   };
   walk(root);
+  acc.sort((a, b) => {
+    const left = posixRel(a);
+    const right = posixRel(b);
+    return left < right ? -1 : left > right ? 1 : 0;
+  });
   return acc;
+}
+
+/**
+ * How many readable text files the default non-product filter removed.
+ * Build output, lockfiles, and user excludes do not count: those are not
+ * the fixture/changelog filter, and a tree that holds only those paths is
+ * still an unread scan.
+ * @param {string} root
+ * @param {import('./types.mjs').Config | null | undefined} cfg
+ * @returns {number}
+ */
+export function countSkippedNonProduct(root, cfg) {
+  if (!cfg || typeof cfg.skipsNonProduct !== 'function') return 0;
+  const skipsNonProduct = cfg.skipsNonProduct;
+  let skipped = 0;
+  /** @param {string} dir */
+  const walk = (dir) => {
+    let entries;
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
+      if (e.isSymbolicLink()) continue;
+      const p = path.join(dir, e.name);
+      const rel = posixRel(path.relative(root, p));
+      if (e.isDirectory()) {
+        if (cfg.isExcluded(rel) && !skipsNonProduct(rel)) continue;
+        walk(p);
+        continue;
+      }
+      if (TEXT_FILE.test(e.name) && skipsNonProduct(rel)) skipped++;
+    }
+  };
+  walk(root);
+  return skipped;
 }
 
 /**
@@ -385,14 +469,15 @@ export function collect(root, cfg) {
   const units = [];
 
   for (const f of files) {
-    const rel = path.relative(root, f).replace(/\\/g, '/');
+    const rel = posixRel(path.relative(root, f));
     let src;
     try {
       src = readSource(f);
-    } catch (e) {
-      if (!unreadable.some(u => u.file === f)) unreadable.push({ file: f, rel, code: errorCode(e) });
+    } catch (err) {
+      if (!unreadable.some(u => u.file === f)) unreadable.push({ file: f, rel, code: errorCode(err) });
       continue;
     }
+    src = normalizeSource(src);
 
     if (/\.html?$/i.test(f)) {
       const pageLang = htmlLanguage(src);
@@ -431,7 +516,7 @@ export function collect(root, cfg) {
     }
   }
 
-  return { root, files: files.length, units };
+  return { root, files: files.length, skippedNonProduct: countSkippedNonProduct(root, cfg), units };
 }
 
 /**
