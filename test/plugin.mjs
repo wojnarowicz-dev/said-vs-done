@@ -12,7 +12,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(HERE, '..');
 const PLUGIN = path.join(ROOT, '.claude-plugin', 'plugin.json');
 const COMMAND = path.join(ROOT, 'commands', 'said-vs-done.md');
-const SKILL = path.join(ROOT, 'skills', 'said-vs-done', 'SKILL.md');
+const SKILL = path.join(ROOT, 'skills', 'check-promises', 'SKILL.md');
 const PKG = path.join(ROOT, 'package.json');
 const README = path.join(ROOT, 'README.md');
 const CONTRIBUTING = path.join(ROOT, 'CONTRIBUTING.md');
@@ -34,14 +34,16 @@ const frontMatter = (body) => {
   return match ? match[1] : '';
 };
 
-const yamlDescription = (body) => {
+const yamlField = (body, key) => {
   const block = frontMatter(body);
-  const line = block.split(/\r?\n/).find(l => /^description:\s*/.test(l));
+  const line = block.split(/\r?\n/).find(l => new RegExp('^' + key + ':\\s*').test(l));
   if (!line) return null;
-  const value = line.replace(/^description:\s*/, '').trim();
+  const value = line.replace(new RegExp('^' + key + ':\\s*'), '').trim();
   if (!value || value === '|' || value === '>' || value.startsWith('[') || value.startsWith('{')) return null;
   return value.replace(/^["']|["']$/g, '');
 };
+
+const yamlDescription = (body) => yamlField(body, 'description');
 
 const wordsOutsideCode = (markdown) => {
   const stripped = markdown.replace(/```[\s\S]*?```/g, ' ').replace(/<[^>]+>/g, ' ');
@@ -102,13 +104,16 @@ if (fs.existsSync(COMMAND)) {
     /unverified/i.test(command) && /done/i.test(command));
 }
 
-check('skills/said-vs-done/SKILL.md exists', fs.existsSync(SKILL));
+check('skills/check-promises/SKILL.md exists', fs.existsSync(SKILL));
 if (fs.existsSync(SKILL)) {
   const skill = fs.readFileSync(SKILL, 'utf8');
   check('skill description is a single YAML string', nonempty(yamlDescription(skill)),
     String(yamlDescription(skill)));
   check('skill invokes the bundled local CLI', skill.includes(bundledCli), bundledCli);
   check('skill does not contain npx ', !skill.includes('npx '));
+  const skillName = yamlField(skill, 'name') || 'said-vs-done';
+  check('skill invocation name differs from the slash command',
+    skillName !== 'said-vs-done', skillName);
 }
 
 check('README.md exists', fs.existsSync(README));

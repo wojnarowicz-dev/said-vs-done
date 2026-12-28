@@ -1,5 +1,5 @@
 ---
-name: said-vs-done
+name: check-promises
 description: Check whether customer-facing promises in privacy policies, terms, and product copy are kept by the code. Use when reviewing retention, deletion, encryption, sharing, or reply-time claims in Polish, English, German, or Spanish.
 ---
 

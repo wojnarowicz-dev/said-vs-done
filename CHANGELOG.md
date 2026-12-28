@@ -8,9 +8,11 @@ Changes on `main` after 0.3.0. No new version has been released yet.
 
 * Native Claude Code plugin install (`/plugin install wojnarowicz-dev/said-vs-done`):
   `.claude-plugin/plugin.json` matches the official manifest fields, and
-  `commands/said-vs-done.md` plus `skills/said-vs-done/SKILL.md` run the
+  `commands/said-vs-done.md` plus `skills/check-promises/SKILL.md` run the
   bundled CLI with `node "${CLAUDE_PLUGIN_ROOT}/bin/said-vs-done.mjs"` and
-  withhold "done" until unverified claims are resolved.
+  withhold "done" until unverified claims are resolved. The skill registers
+  as `check-promises` so it does not share an invocation name with the
+  slash command.
 * `README.md` lists requirements, smoke-check commands, and a captured CLI
   run that exits 1. `CONTRIBUTING.md` names `npm test` as the local CI
   reproduce command.

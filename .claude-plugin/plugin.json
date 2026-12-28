@@ -16,5 +16,5 @@
     "static-analysis",
     "claude-code"
   ],
-  "skills": "./skills/said-vs-done"
+  "skills": "./skills/check-promises"
 }
