@@ -37,7 +37,13 @@
 // same word would silently mean "a parse error" in looks-clean and "a denied
 // promise" here, and a CI job written against one would be wrong about the
 // other.
+/**
+ * @param {Record<string, unknown>} counts
+ * @param {{ textRead?: number, codeFiles?: number, unreadable?: number }} [opts]
+ * @returns {import('./types.mjs').Summary}
+ */
 export function summaryOf(counts, { textRead = 1, codeFiles = 1, unreadable = 0 } = {}) {
+  /** @param {string} k */
   const n = k => (typeof counts[k] === 'number' ? counts[k] : 0);
 
   // NOTHING READ AT ALL. No promise text found, or no code to search: the run
@@ -114,6 +120,10 @@ export function summaryOf(counts, { textRead = 1, codeFiles = 1, unreadable = 0 
  * line in the report, where they have always been, and 14,675 is not a number
  * anybody overlooks.
  */
+/**
+ * @param {{ reported?: number, rejected?: number, filteredOut?: number, unreadable?: number, textRead?: number }} [opts]
+ * @returns {import('./types.mjs').Summary}
+ */
 export function summaryOfSay({ reported = 0, rejected = 0, filteredOut = 0,
   unreadable = 0, textRead = 1 } = {}) {
   const couldNotBeRead = unreadable + (textRead === 0 ? 1 : 0);
@@ -147,6 +157,11 @@ export function summaryOfSay({ reported = 0, rejected = 0, filteredOut = 0,
  *
  * Keying on the whole of `unreachable` instead was tried and measured: matomo
  * and joplin would have exited 2 forever, over material read perfectly well.
+ */
+/**
+ * @param {import('./types.mjs').Summary} summary
+ * @param {{ newActionable: number, failOnState?: boolean }} opts
+ * @returns {0 | 1 | 2}
  */
 export function exitCodeFor(summary, { newActionable, failOnState = false }) {
   if (summary.unreachableIs.couldNotBeRead > 0 && summary.actionable === 0) return 2;

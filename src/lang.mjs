@@ -221,8 +221,13 @@ const S = {
 // expression, so what is checked is exactly what ships.
 export const messages = S;
 
+/**
+ * @param {string} key
+ * @param {...unknown} args
+ * @returns {string}
+ */
 export function t(key, ...args) {
-  const entry = S[key];
+  const entry = /** @type {Record<string, { en: string, pl: string }>} */ (S)[key];
   if (!entry) return '[[' + key + ']]';          // a missing key is visible at once
   let out = entry[LANG] !== undefined ? entry[LANG] : entry.en;
   args.forEach((a, i) => { out = out.split('{' + i + '}').join(String(a)); });

@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
+/** @param {unknown} value @returns {string} */
 export function escapeData(value) {
   return String(value ?? '')
     .replace(/%/g, '%25')
@@ -9,18 +10,28 @@ export function escapeData(value) {
     .replace(/\n/g, '%0A');
 }
 
+/** @param {unknown} value @returns {string} */
 export function escapeProperty(value) {
   return escapeData(value)
     .replace(/:/g, '%3A')
     .replace(/,/g, '%2C');
 }
 
+/**
+ * @param {unknown} doc
+ * @returns {import('./types.mjs').SarifResult[]}
+ */
 function resultsOf(doc) {
-  return (doc && doc.runs && doc.runs[0] && Array.isArray(doc.runs[0].results))
-    ? doc.runs[0].results
-    : [];
+  if (!doc || typeof doc !== 'object' || !('runs' in doc) || !Array.isArray(doc.runs)) return [];
+  const run = doc.runs[0];
+  if (!run || typeof run !== 'object' || !('results' in run) || !Array.isArray(run.results)) return [];
+  return /** @type {import('./types.mjs').SarifResult[]} */ (run.results);
 }
 
+/**
+ * @param {import('./types.mjs').SarifResult} result
+ * @returns {{ file: string, line: number }}
+ */
 function locationOf(result) {
   const loc = result && result.locations && result.locations[0] && result.locations[0].physicalLocation;
   const file = loc && loc.artifactLocation && loc.artifactLocation.uri ? loc.artifactLocation.uri : '';
@@ -28,6 +39,7 @@ function locationOf(result) {
   return { file, line };
 }
 
+/** @param {string | undefined} level @returns {'error' | 'warning' | 'notice'} */
 function commandFor(level) {
   if (level === 'error') return 'error';
   if (level === 'warning') return 'warning';
@@ -37,6 +49,7 @@ function commandFor(level) {
 
 const STEP_SUMMARY_ROW_CAP = 50;
 
+/** @param {unknown} value @returns {string} */
 function markdownCell(value) {
   return String(value ?? '')
     .replace(/\\/g, '\\\\')
@@ -52,7 +65,12 @@ function markdownCell(value) {
     .replace(/\r?\n/g, ' ');
 }
 
+/**
+ * @param {unknown} doc
+ * @returns {string}
+ */
 export function formatGithub(doc) {
+  /** @type {string[]} */
   const lines = [];
   for (const result of resultsOf(doc)) {
     const { file, line } = locationOf(result);
@@ -65,6 +83,11 @@ export function formatGithub(doc) {
   return lines.length ? lines.join('\n') + '\n' : '';
 }
 
+/**
+ * @param {unknown} doc
+ * @param {{ incomplete?: boolean }} [opts]
+ * @returns {string}
+ */
 export function formatStdoutSummary(doc, { incomplete = false } = {}) {
   const results = resultsOf(doc);
   if (!results.length) {
@@ -82,6 +105,11 @@ export function formatStdoutSummary(doc, { incomplete = false } = {}) {
   return out;
 }
 
+/**
+ * @param {unknown} doc
+ * @param {{ incomplete?: boolean }} [opts]
+ * @returns {string}
+ */
 export function formatStepSummary(doc, { incomplete = false } = {}) {
   const results = resultsOf(doc);
   let out = '## said-vs-done\n\n';
@@ -110,8 +138,14 @@ export function formatStepSummary(doc, { incomplete = false } = {}) {
   return out;
 }
 
+/**
+ * @param {string} file
+ * @returns {unknown}
+ */
 function readSarif(file) {
-  return JSON.parse(fs.readFileSync(file, 'utf8'));
+  /** @type {unknown} */
+  const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+  return parsed;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

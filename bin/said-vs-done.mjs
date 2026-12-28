@@ -18,11 +18,14 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { t } from '../src/lang.mjs';
 import { firstPositional, valueOf } from '../src/args.mjs';
+import { errorCode, errorMessage, isRecord } from '../src/types.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SRC = path.join(HERE, '..', 'src');
+/** @param {string} f */
 const mod = f => pathToFileURL(path.join(SRC, f)).href;
 
+/** @type {Record<string, import('../src/types.mjs').CommandSpec>} */
 const COMMANDS = {
   say: {
     module: 'say.mjs',
@@ -55,10 +58,14 @@ const COMMANDS = {
   },
 };
 
-const { help } = await import(new URL('./usage.mjs', import.meta.url).href);
+const usageMod = await import(new URL('./usage.mjs', import.meta.url).href);
+/** @type {(commands: Record<string, import('../src/types.mjs').CommandSpec>, code?: number) => never} */
+const help = usageMod.help;
+/** @param {number} [code] @returns {never} */
 const usage = (code = 0) => help(COMMANDS, code);
 
 const [cmd, ...rawRest] = process.argv.slice(2);
+if (!cmd) usage(0);
 const quiet = rawRest.includes('--quiet') || rawRest.includes('-q');
 const rest = rawRest.filter((a) => a !== '--quiet' && a !== '-q');
 
@@ -70,13 +77,14 @@ if (cmd === '--mcp' || cmd === 'mcp') {
   });
   process.exit(0);
 }
-if (!cmd || cmd === '--help' || cmd === '-h' || cmd === 'help') usage(0);
+if (cmd === '--help' || cmd === '-h' || cmd === 'help') usage(0);
 if (cmd === '--version' || cmd === '-v') {
   const { createRequire } = await import('node:module');
   console.log(createRequire(import.meta.url)('../package.json').version);
   process.exit(0);
 }
-if (!COMMANDS[cmd]) {
+const spec = COMMANDS[cmd];
+if (!spec) {
   console.error(t('unknownCommand', cmd));
   console.error('');
   usage(2);
@@ -87,20 +95,23 @@ if (cmd === 'init') {
   process.exit(runInit(rest));
 }
 if (rest.length === 0) {
-  console.error(t('inputMissingArg', cmd + ' ' + COMMANDS[cmd].arg));
+  console.error(t('inputMissingArg', cmd + ' ' + spec.arg));
   process.exit(2);
 }
 
 if (cmd === 'diff') {
   const { readSnapshot, printDiff } = await import(mod('snapshot.mjs'));
   // `--lang` eats the token after it; without this its value joins the file list.
+  /** @type {string[]} */
   const files = [];
   for (let i = 0; i < rest.length; i++) {
-    if (rest[i] === '--lang') { i++; continue; }
-    if (rest[i].startsWith('--')) continue;
-    files.push(rest[i]);
+    const token = rest[i];
+    if (token === undefined) continue;
+    if (token === '--lang') { i++; continue; }
+    if (token.startsWith('--')) continue;
+    files.push(token);
   }
-  if (files.length !== 2) {
+  if (files.length !== 2 || files[0] === undefined || files[1] === undefined) {
     console.error(t('diffNeedsTwo'));
     process.exit(2);
   }
@@ -114,7 +125,7 @@ if (cmd === 'diff') {
 // arrive as a Node stack trace that reads like the tool crashed.
 {
   const { requireDirectory } = await import(mod('input.mjs'));
-  requireDirectory(firstPositional(rest), COMMANDS[cmd].arg);
+  requireDirectory(firstPositional(rest), spec.arg);
   if (cmd === 'done') {
     const { flagAll } = await import(mod('args.mjs'));
     // EVERY --code PATH IS CHECKED, and a bad one is fatal rather than skipped.
@@ -135,12 +146,16 @@ if (format !== 'text' && format !== 'json' && format !== 'sarif' && format !== '
 
 if (format === 'sarif' || format === 'json' || format === 'github' || sarifFile) {
   const { buildSarif } = await import(mod('sarif.mjs'));
+  /** @type {string[]} */
   const cleaned = [];
+  /** @type {string | null} */
   let userJson = null;
   for (let i = 0; i < rest.length; i++) {
-    if (rest[i] === '--format' || rest[i] === '--sarif') { i++; continue; }
-    if (rest[i] === '--json') { userJson = rest[i + 1]; i++; continue; }
-    cleaned.push(rest[i]);
+    const token = rest[i];
+    if (token === undefined) continue;
+    if (token === '--format' || token === '--sarif') { i++; continue; }
+    if (token === '--json') { userJson = rest[i + 1] ?? null; i++; continue; }
+    cleaned.push(token);
   }
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'svd-fmt-'));
   // ALWAYS SNAPSHOT INTO A FRESH TEMP FILE. Pointing the stage at the caller's
@@ -157,9 +172,10 @@ if (format === 'sarif' || format === 'json' || format === 'github' || sarifFile)
         // COPY ONLY A READABLE BASELINE. The stage names the `--json` path in
         // its warning; a damaged file copied into the temp snapshot would
         // name a directory that is deleted before stderr is forwarded.
+        /** @type {unknown} */
         const previousSnap = JSON.parse(fs.readFileSync(previous, 'utf8'));
-        if (!previousSnap || previousSnap.version !== 1) {
-          throw new Error('snapshot version ' + (previousSnap && previousSnap.version));
+        if (!isRecord(previousSnap) || previousSnap.version !== 1) {
+          throw new Error('snapshot version ' + (isRecord(previousSnap) ? previousSnap.version : undefined));
         }
         fs.copyFileSync(previous, snapPath);
       }
@@ -169,10 +185,12 @@ if (format === 'sarif' || format === 'json' || format === 'github' || sarifFile)
   }
   const snapBefore = fs.existsSync(snapPath) ? fs.readFileSync(snapPath) : null;
   let child;
+  /** @type {unknown} */
   let snapData = null;
+  /** @type {unknown} */
   let snapReadError = null;
   try {
-    child = spawnSync(process.execPath, [path.join(SRC, COMMANDS[cmd].module), ...cleaned, '--json', snapPath], {
+    child = spawnSync(process.execPath, [path.join(SRC, spec.module ?? ''), ...cleaned, '--json', snapPath], {
       encoding: 'utf8',
       maxBuffer: 64 * 1024 * 1024,
     });
@@ -184,7 +202,9 @@ if (format === 'sarif' || format === 'json' || format === 'github' || sarifFile)
           // before rewriting `--json`, and the copied bytes would then look
           // like a finished scan of the empty directory.
           if (!snapBefore || !snapAfter.equals(snapBefore)) {
-            snapData = JSON.parse(snapAfter.toString('utf8'));
+            /** @type {unknown} */
+            const parsedSnap = JSON.parse(snapAfter.toString('utf8'));
+            snapData = parsedSnap;
           }
         }
       } catch (readErr) {
@@ -204,7 +224,7 @@ if (format === 'sarif' || format === 'json' || format === 'github' || sarifFile)
 
   if (snapReadError) {
     if (child.stderr) process.stderr.write(child.stderr);
-    console.error(t('snapshotReadError', snapPath, snapReadError && snapReadError.message ? snapReadError.message : String(snapReadError)));
+    console.error(t('snapshotReadError', snapPath, errorMessage(snapReadError)));
     process.exit(2);
   }
 
@@ -232,12 +252,12 @@ if (format === 'sarif' || format === 'json' || format === 'github' || sarifFile)
   // `say` exits 2 before that, and `done` with no sources writes an unread
   // snapshot whose counts stay empty. Warning on those paths claims the
   // results are new even though nothing was compared.
-  const stageCompared = !inventedEmpty && snapData && snapData.counts
-    && typeof snapData.counts === 'object' && Object.keys(snapData.counts).length > 0;
+  const stageCompared = !inventedEmpty && isRecord(snapData) && isRecord(snapData.counts)
+    && Object.keys(snapData.counts).length > 0;
   if (baselineUnreadable && userJson && stageCompared) {
     console.error('');
     console.error(t('snapshotUnreadable', path.resolve(userJson),
-      baselineUnreadable.code || baselineUnreadable.message));
+      errorCode(baselineUnreadable) || errorMessage(baselineUnreadable)));
     console.error(t('snapshotUnreadableHint'));
   }
   // THE TEXT CLI PRINTS SCOPE, CONFIG AND SNAPSHOT WARNINGS ON STDERR.
@@ -247,16 +267,32 @@ if (format === 'sarif' || format === 'json' || format === 'github' || sarifFile)
   let userJsonFailed = false;
   if (userJson && !inventedEmpty) {
     const { writeSnapshot } = await import(mod('snapshot.mjs'));
-    if (!writeSnapshot(userJson, snapData)) userJsonFailed = true;
+    if (!isRecord(snapData) || !writeSnapshot(userJson, {
+      version: typeof snapData.version === 'number' ? snapData.version : 1,
+      detector: typeof snapData.detector === 'string' ? snapData.detector : cmd,
+      root: typeof snapData.root === 'string' ? snapData.root : '',
+      findings: Array.isArray(snapData.findings) ? snapData.findings : [],
+      counts: isRecord(snapData.counts) ? snapData.counts : {},
+      args: Array.isArray(snapData.args) ? snapData.args.filter((a) => typeof a === 'string') : [],
+      createdAt: typeof snapData.createdAt === 'string' ? snapData.createdAt : undefined,
+      summary: isRecord(snapData.summary) ? /** @type {import('../src/types.mjs').Summary} */ (snapData.summary) : undefined,
+      tool: typeof snapData.tool === 'string' ? snapData.tool : undefined,
+    })) userJsonFailed = true;
   }
 
-  const sarifDoc = (format === 'sarif' || format === 'github' || sarifFile) ? buildSarif(snapData, { baseDir: process.cwd() }) : null;
+  const sarifDoc = (format === 'sarif' || format === 'github' || sarifFile)
+    ? buildSarif(isRecord(snapData) ? {
+      detector: typeof snapData.detector === 'string' ? snapData.detector : cmd,
+      root: typeof snapData.root === 'string' ? snapData.root : undefined,
+      findings: Array.isArray(snapData.findings) ? snapData.findings : [],
+    } : {}, { baseDir: process.cwd() })
+    : null;
   if (sarifFile && sarifDoc) {
     try {
       fs.mkdirSync(path.dirname(path.resolve(sarifFile)), { recursive: true });
       fs.writeFileSync(path.resolve(sarifFile), JSON.stringify(sarifDoc, null, 2) + '\n', 'utf8');
     } catch (writeErr) {
-      console.error(t('sarifWriteError', sarifFile, writeErr && writeErr.message ? writeErr.message : String(writeErr)));
+      console.error(t('sarifWriteError', sarifFile, errorMessage(writeErr)));
       process.exit(2);
     }
   }
@@ -287,5 +323,5 @@ if (format === 'sarif' || format === 'json' || format === 'github' || sarifFile)
 }
 
 if (quiet) console.log = () => {};
-process.argv = [process.argv[0], path.join(SRC, COMMANDS[cmd].module), ...rest];
-await import(mod(COMMANDS[cmd].module));
+process.argv = [process.argv[0] ?? 'node', path.join(SRC, spec.module ?? ''), ...rest];
+await import(mod(spec.module ?? ''));

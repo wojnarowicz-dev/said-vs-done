@@ -5,6 +5,11 @@
 // likely to bypass the dictionary and ship in the author's own language.
 import { t } from '../src/lang.mjs';
 
+/**
+ * @param {Record<string, import('../src/types.mjs').CommandSpec>} COMMANDS
+ * @param {number} [code]
+ * @returns {never}
+ */
 export function help(COMMANDS, code = 0) {
   const w = code === 0 ? console.log : console.error;
 

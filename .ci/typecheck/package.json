@@ -1,0 +1,12 @@
+{
+  "name": "said-vs-done-typecheck",
+  "private": true,
+  "description": "Dev-only TypeScript toolchain for JSDoc checking. Not published.",
+  "engines": {
+    "node": ">=18"
+  },
+  "devDependencies": {
+    "@types/node": "18.19.130",
+    "typescript": "5.9.3"
+  }
+}
