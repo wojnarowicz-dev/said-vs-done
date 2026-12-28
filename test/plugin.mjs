@@ -110,6 +110,7 @@ if (fs.existsSync(PRECOMMIT)) {
   check('pre-commit hook runs the Node CLI',
     /language:\s*node/.test(hooks) && /entry:\s*said-vs-done\b/.test(hooks));
   check('pre-commit hook does not pass staged filenames', /pass_filenames:\s*false/.test(hooks));
+  check('pre-commit hook runs on deletion-only commits', /always_run:\s*true/.test(hooks));
 }
 
 check('action.yml exists', fs.existsSync(ACTION));

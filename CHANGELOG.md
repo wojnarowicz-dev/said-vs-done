@@ -8,9 +8,9 @@ Changes on `main` after 0.3.0. No new version has been released yet.
 
 * Marketplace and Claude Code plugin directory polish: `action.yml` uses the
   Feather `check-square` / `blue` branding, `.pre-commit-hooks.yaml` exposes a
-  Node hook, `.claude-plugin/plugin.json` describes the diff and claim check,
-  and `README.md` opens with a zero-config command, a caught mismatch, and
-  `uses: wojnarowicz-dev/said-vs-done@v0`.
+  Node hook that always runs, `.claude-plugin/plugin.json` describes the diff
+  and claim check, and `README.md` opens with a zero-config command, a caught
+  mismatch, and `uses: wojnarowicz-dev/said-vs-done@v0`.
 
 * Optional `said-vs-done init` writes a least-privilege pull-request workflow
   at `.github/workflows/said-vs-done.yml`. `--dry-run` prints the YAML and

@@ -4,3 +4,4 @@
   entry: said-vs-done done . --code .
   language: node
   pass_filenames: false
+  always_run: true
