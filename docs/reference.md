@@ -381,7 +381,7 @@ line exists and still says what the citation claims.
 
 ## Testing
 
-The fourteen layers, the known answers, the README gate and what CI can check
+The fifteen layers, the known answers, the README gate and what CI can check
 are in [testing.md](testing.md).
 
 ---

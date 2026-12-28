@@ -51,7 +51,8 @@
     "test": "node test/all.mjs",
     "sarif": "node test/sarif.mjs",
     "cli": "node test/cli.mjs",
-    "mcp": "node test/mcp.mjs"
+    "mcp": "node test/mcp.mjs",
+    "plugin": "node test/plugin.mjs"
   },
   "keywords": [
     "promises",

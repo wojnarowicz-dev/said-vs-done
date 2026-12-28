@@ -6,6 +6,14 @@ All notable changes to this project are documented in this file.
 
 Changes on `main` after 0.3.0. No new version has been released yet.
 
+* Native Claude Code plugin install (`/plugin install wojnarowicz-dev/said-vs-done`):
+  `.claude-plugin/plugin.json` matches the official manifest fields, and
+  `commands/said-vs-done.md` runs `npx said-vs-done` and withholds "done"
+  until unverified claims are resolved.
+* `README.md` lists requirements, smoke-check commands, and a captured CLI
+  run that exits 1. `CONTRIBUTING.md` names `npm test` as the local CI
+  reproduce command.
+
 * An empty `sarif-file` input no longer reports a false scan failure. The Action
   writes SARIF to a temporary file in `RUNNER_TEMP`, uses that report for the
   summary, annotations, and `findings_count`, then removes the temporary file.
